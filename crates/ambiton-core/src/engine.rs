@@ -1,0 +1,144 @@
+//! The real-time mixer. [`Engine`] lives on the audio thread and [`Controller`]
+//! on the UI thread. They share a lock-free queue and a few atomics.
+
+use crate::patch::Patch;
+use crate::voice::Voice;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const VOICES: usize = 8;
+const QUEUE_CAPACITY: usize = 64;
+/// Bounds the work a single callback spends on commands.
+const MAX_COMMANDS_PER_BLOCK: usize = 8;
+const CHOKE_SECONDS: f32 = 0.005;
+const VOLUME_SMOOTH_SECONDS: f32 = 0.01;
+
+#[derive(Clone, Copy, Debug)]
+enum Command {
+    Play(Patch),
+    Stop,
+}
+
+struct Slot {
+    voice: Voice,
+    gain: f32,
+    /// Subtracted from `gain` every sample. Non-zero once the voice is choked.
+    fade: f32,
+}
+
+pub struct Engine {
+    sample_rate: f32,
+    commands: rtrb::Consumer<Command>,
+    volume_target: Arc<AtomicU32>,
+    volume: f32,
+    volume_coef: f32,
+    slots: [Slot; VOICES],
+}
+
+pub struct Controller {
+    commands: rtrb::Producer<Command>,
+    volume_target: Arc<AtomicU32>,
+}
+
+pub fn engine(sample_rate: f32, volume: f32) -> (Controller, Engine) {
+    let (tx, rx) = rtrb::RingBuffer::new(QUEUE_CAPACITY);
+    let volume_target = Arc::new(AtomicU32::new(volume.to_bits()));
+    let engine = Engine {
+        sample_rate,
+        commands: rx,
+        volume_target: Arc::clone(&volume_target),
+        volume,
+        volume_coef: 1.0 - (-1.0 / (VOLUME_SMOOTH_SECONDS * sample_rate)).exp(),
+        slots: std::array::from_fn(|_| Slot {
+            voice: Voice::silent(),
+            gain: 0.0,
+            fade: 0.0,
+        }),
+    };
+    let controller = Controller {
+        commands: tx,
+        volume_target,
+    };
+    (controller, engine)
+}
+
+impl Controller {
+    /// Starts `patch` and chokes whatever is playing. Returns false if the
+    /// queue is full, which means that the audio thread is not running.
+    pub fn play(&mut self, patch: Patch) -> bool {
+        self.commands.push(Command::Play(patch)).is_ok()
+    }
+
+    pub fn stop(&mut self) -> bool {
+        self.commands.push(Command::Stop).is_ok()
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.volume_target
+            .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+}
+
+impl Engine {
+    /// Fills `out` with the next frames. Never allocates, locks or blocks.
+    pub fn process(&mut self, out: &mut [[f32; 2]]) {
+        for _ in 0..MAX_COMMANDS_PER_BLOCK {
+            match self.commands.pop() {
+                Ok(Command::Play(patch)) => self.start(&patch),
+                Ok(Command::Stop) => self.choke_all(),
+                Err(_) => break,
+            }
+        }
+
+        out.fill([0.0; 2]);
+        for slot in &mut self.slots {
+            for frame in out.iter_mut() {
+                if slot.gain <= 0.0 || slot.voice.is_finished() {
+                    slot.gain = 0.0;
+                    break;
+                }
+                let [l, r] = slot.voice.next_frame();
+                frame[0] += l * slot.gain;
+                frame[1] += r * slot.gain;
+                slot.gain -= slot.fade;
+            }
+        }
+
+        let target = f32::from_bits(self.volume_target.load(Ordering::Relaxed));
+        for frame in out {
+            self.volume += self.volume_coef * (target - self.volume);
+            for sample in frame {
+                let v = *sample * self.volume;
+                // Last line of defence for ears and speakers.
+                *sample = if v.is_finite() {
+                    v.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
+        }
+    }
+
+    fn start(&mut self, patch: &Patch) {
+        self.choke_all();
+        // Prefer a free slot, otherwise steal the one that has faded furthest.
+        let mut best = 0;
+        for i in 1..VOICES {
+            if self.slots[i].gain < self.slots[best].gain {
+                best = i;
+            }
+        }
+        self.slots[best] = Slot {
+            voice: Voice::new(patch, self.sample_rate),
+            gain: 1.0,
+            fade: 0.0,
+        };
+    }
+
+    fn choke_all(&mut self) {
+        let fade = 1.0 / (CHOKE_SECONDS * self.sample_rate);
+        for slot in &mut self.slots {
+            slot.fade = fade;
+        }
+    }
+}
