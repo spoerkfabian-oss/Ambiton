@@ -22,6 +22,8 @@ pub struct App {
     /// The sound before the edit in progress, such as a slider being dragged.
     before_edit: Option<Patch>,
     rng: Rng,
+    /// The sustained sound that is playing and follows the sliders.
+    live: Option<Patch>,
     volume: f32,
     auto_play: bool,
     audio: Result<Audio, String>,
@@ -49,6 +51,7 @@ impl App {
             patch,
             history: Vec::new(),
             before_edit: None,
+            live: None,
             rng: Rng::new(clock_seed()),
             volume,
             auto_play: true,
@@ -64,6 +67,36 @@ impl App {
     fn play(&mut self) {
         if let Ok(audio) = &mut self.audio {
             audio.controller.play(self.patch);
+            self.live = self.patch.category.is_sustained().then_some(self.patch);
+        }
+    }
+
+    /// Lets the sustained sound that is playing follow the sliders. Returns false
+    /// if there is none, or if it is another sound than the one on screen.
+    fn follow(&mut self) -> bool {
+        let Some(live) = &mut self.live else {
+            return false;
+        };
+        let sliders_of_live = Patch {
+            params: self.patch.params,
+            ..*live
+        };
+        if self.patch != sliders_of_live {
+            return false;
+        }
+        if *live != self.patch
+            && let Ok(audio) = &mut self.audio
+        {
+            audio.controller.tune(self.patch.params);
+            *live = self.patch;
+        }
+        true
+    }
+
+    /// After an edit: plays the sound again, unless it is following already.
+    fn play_edit(&mut self) {
+        if !self.follow() && (self.auto_play || self.live.is_some()) {
+            self.play();
         }
     }
 
@@ -89,9 +122,7 @@ impl App {
     fn show_patch(&mut self, patch: Patch) {
         self.patch = patch;
         self.worker.request(patch);
-        if self.auto_play {
-            self.play();
-        }
+        self.play_edit();
     }
 
     fn randomize(&mut self) {
@@ -103,6 +134,7 @@ impl App {
         if let Ok(audio) = &mut self.audio {
             audio.controller.stop();
         }
+        self.live = None;
     }
 
     fn categories(&mut self, ui: &mut egui::Ui) {
@@ -117,6 +149,7 @@ impl App {
                 .add_enabled(category.is_available(), button)
                 .on_disabled_hover_text("Coming in a later phase");
             if response.clicked() && !selected {
+                self.stop();
                 self.remember(self.patch);
                 self.patch = Patch {
                     category,
@@ -221,7 +254,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [90.0, 34.0],
-                    egui::Label::new(RichText::new(param.name()).size(17.0)),
+                    egui::Label::new(
+                        RichText::new(self.patch.category.param_name(param)).size(17.0),
+                    ),
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 70.0;
                 ui.spacing_mut().interact_size.y = 34.0;
@@ -270,12 +305,13 @@ impl App {
         if changed {
             self.before_edit.get_or_insert(before);
             self.worker.request(self.patch);
+            self.follow();
         }
         if committed && let Some(patch) = self.before_edit.take() {
             self.remember(patch);
         }
-        if committed && self.auto_play {
-            self.play();
+        if committed {
+            self.play_edit();
         }
     }
 }
@@ -287,6 +323,7 @@ impl eframe::App for App {
         }
         if self.audio.as_ref().is_ok_and(Audio::is_lost) {
             self.audio = Err("Output device disconnected".into());
+            self.live = None;
         }
         if let Some(patch) = self.presets.poll() {
             self.replace_patch(patch);
@@ -297,7 +334,11 @@ impl eframe::App for App {
         // Works while a slider or button has focus, but not while typing a value.
         if !ctx.text_edit_focused() {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
-                self.play();
+                if self.live.is_some() {
+                    self.stop();
+                } else {
+                    self.play();
+                }
             }
             if ctx.input_mut(take_fresh_r) {
                 self.randomize();

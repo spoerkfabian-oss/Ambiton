@@ -2,7 +2,7 @@
 //! overwritten.
 
 use ambiton_core::patch::Patch;
-use ambiton_core::render::render;
+use ambiton_core::render::{render, render_loop};
 use anyhow::{Context, anyhow, bail};
 use std::fs::File;
 use std::io::{BufWriter, ErrorKind};
@@ -23,6 +23,8 @@ pub struct Format {
     pub sample_rate: u32,
     pub depth: Depth,
     pub stereo: bool,
+    /// Length of sustained sounds, which are written as seamless loops.
+    pub loop_seconds: f32,
 }
 
 #[derive(Default)]
@@ -113,7 +115,12 @@ fn write_all(
         if progress.cancel.load(Ordering::Relaxed) {
             return Ok(done);
         }
-        let frames = render(patch, format.sample_rate as f32);
+        let rate = format.sample_rate as f32;
+        let frames = if patch.category.is_sustained() {
+            render_loop(patch, rate, format.loop_seconds)
+        } else {
+            render(patch, rate)
+        };
         let (file, path) = create_next(folder, name, &mut number)?;
         if let Err(e) = write_wav(file, &frames, format) {
             // Do not leave half a sound behind.
@@ -170,6 +177,7 @@ fn write_wav(file: File, frames: &[[f32; 2]], format: Format) -> anyhow::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ambiton_core::patch::Category;
     use ambiton_core::variation::batch;
     use std::time::Duration;
 
@@ -185,6 +193,7 @@ mod tests {
         sample_rate: 48_000,
         depth: Depth::Bits24,
         stereo: true,
+        loop_seconds: 1.5,
     };
 
     fn run(patches: &[Patch], folder: &Path, format: Format) -> anyhow::Result<usize> {
@@ -205,6 +214,7 @@ mod tests {
                 sample_rate: 44_100,
                 depth,
                 stereo,
+                ..FORMAT
             };
             let _ = std::fs::remove_file(folder.join("step_001.wav"));
             assert_eq!(run(&[patch], &folder, format).unwrap(), 1);
@@ -232,6 +242,19 @@ mod tests {
                     .all(|(a, b)| (a - b).abs() <= 0.51 / scale + 1.0e-6)
             );
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn sustained_sounds_become_loops_of_the_chosen_length() {
+        let folder = temp("loop");
+        let wind = Patch {
+            category: Category::Ambience,
+            ..Patch::default()
+        };
+        assert_eq!(run(&[wind], &folder, FORMAT).unwrap(), 1);
+        let wav = hound::WavReader::open(folder.join("step_001.wav")).unwrap();
+        assert_eq!(wav.duration(), 72_000);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -32,6 +32,7 @@ impl Default for ExportWindow {
                 sample_rate: 48_000,
                 depth: Depth::Bits24,
                 stereo: true,
+                loop_seconds: 8.0,
             },
             folder: None,
             dialog: None,
@@ -60,7 +61,9 @@ impl ExportWindow {
             .default_pos([330.0, 120.0])
             .show(ctx, |ui| {
                 ui.set_width(430.0);
-                ui.add_enabled_ui(self.running.is_none(), |ui| self.settings(ui));
+                ui.add_enabled_ui(self.running.is_none(), |ui| {
+                    self.settings(ui, patch.category.is_sustained());
+                });
                 ui.separator();
                 self.actions(ui, patch);
             });
@@ -85,7 +88,7 @@ impl ExportWindow {
         }
     }
 
-    fn settings(&mut self, ui: &mut egui::Ui) {
+    fn settings(&mut self, ui: &mut egui::Ui, is_loop: bool) {
         egui::Grid::new("export settings")
             .num_columns(2)
             .spacing([16.0, 10.0])
@@ -102,6 +105,17 @@ impl ExportWindow {
                         .suffix("%"),
                 );
                 ui.end_row();
+
+                if is_loop {
+                    ui.label("Length");
+                    ui.add(
+                        Slider::new(&mut self.format.loop_seconds, 1.0..=60.0)
+                            .fixed_decimals(0)
+                            .suffix(" s"),
+                    )
+                    .on_hover_text("The files repeat without a seam");
+                    ui.end_row();
+                }
 
                 ui.label("Quality");
                 ui.horizontal(|ui| {

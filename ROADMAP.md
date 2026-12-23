@@ -36,7 +36,7 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 - [x] Smoothed live macros and note-off
 - [ ] Wind / Ambience
 - [ ] Engines / Rumbles
-- [ ] Seamless loop export
+- [x] Seamless loop export
 
 This completes the MVP.
 

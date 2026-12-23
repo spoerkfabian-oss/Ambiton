@@ -16,6 +16,8 @@ pub struct Preview {
     /// Level per band in dB, see [`spectrum`].
     pub bands: Vec<f32>,
     pub seconds: f32,
+    /// A sustained sound, shown as the loop an export would give.
+    pub is_loop: bool,
     pub peak: f32,
 }
 
@@ -39,6 +41,7 @@ impl PreviewWorker {
                 let preview = Preview {
                     columns: waveform(&frames, COLUMNS),
                     bands: spectrum(&frames, SAMPLE_RATE, BANDS),
+                    is_loop: patch.category.is_sustained(),
                     seconds: frames.len() as f32 / SAMPLE_RATE,
                     peak: peak(&frames),
                 };

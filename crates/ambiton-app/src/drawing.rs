@@ -30,11 +30,16 @@ pub fn waveform(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {
         painter.rect_filled(bar, 0.0, ACCENT);
     }
 
+    let length = if preview.is_loop {
+        format!("{:.0} s loop", preview.seconds)
+    } else {
+        format!("{:.2} s", preview.seconds)
+    };
     let peak_db = 20.0 * preview.peak.max(1.0e-5).log10();
     painter.text(
         rect.right_top() + Vec2::new(-8.0, 6.0),
         Align2::RIGHT_TOP,
-        format!("{:.2} s   peak {peak_db:.1} dBFS", preview.seconds),
+        format!("{length}   peak {peak_db:.1} dBFS"),
         FontId::proportional(13.0),
         MUTED,
     );
