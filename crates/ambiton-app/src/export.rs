@@ -128,8 +128,20 @@ pub fn file_name(text: &str) -> String {
             _ => '_',
         })
         .collect();
-    let name = name.trim_matches('_');
-    if name.is_empty() { "sound" } else { name }.to_owned()
+    match name.trim_matches('_') {
+        "" => "sound".into(),
+        name if is_windows_device(name) => format!("{name}_sound"),
+        name => name.into(),
+    }
+}
+
+/// Windows 10 opens the device even if an ending follows, as in `aux.ucue`.
+fn is_windows_device(name: &str) -> bool {
+    let port = |kind| {
+        name.strip_prefix(kind)
+            .is_some_and(|n: &str| n.len() == 1 && n != "0" && n.parse::<u8>().is_ok())
+    };
+    matches!(name, "con" | "prn" | "aux" | "nul") || port("com") || port("lpt")
 }
 
 fn write(
@@ -151,7 +163,9 @@ fn write(
     if let Some(settings) = cue
         && sounds.len() == patches.len()
     {
-        sound_cue::write(folder, name, &sounds, settings)?;
+        sound_cue::write(folder, name, &sounds, settings).with_context(|| {
+            format!("the {} sounds are finished, but not the cue", sounds.len())
+        })?;
         written.cue = Some(sound_cue::file_for(name));
     }
     Ok(written)
@@ -398,5 +412,8 @@ mod tests {
         assert_eq!(file_name("Footstep"), "footstep");
         assert_eq!(file_name("Fly-by / A:B"), "fly_by___a_b");
         assert_eq!(file_name("..."), "sound");
+        assert_eq!(file_name("Aux"), "aux_sound");
+        assert_eq!(file_name("com1"), "com1_sound");
+        assert_eq!(file_name("com10 comet"), "com10_comet");
     }
 }

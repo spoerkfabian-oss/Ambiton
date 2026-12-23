@@ -49,15 +49,15 @@ impl CueSettings {
             .iter()
             .map(|sound| json!({ "sound": sound, "weight": 1.0, "volume": 1.0, "pitch": 1.0 }))
             .collect();
-        // Whole percent, so that 0.95 is not written as 0.949999988079071.
+        // Divided last, so that 7 % gives 0.93 and not 0.9299999999999999.
         let share = |percent: f32| f64::from(percent.round()) / 100.0;
         let cue = json!({
             "version": 1,
             "variants": variants,
-            "volumeMin": 1.0 - share(self.volume_spread),
+            "volumeMin": share(100.0 - self.volume_spread),
             "volumeMax": 1.0,
-            "pitchMin": 1.0 - share(self.pitch_spread),
-            "pitchMax": 1.0 + share(self.pitch_spread),
+            "pitchMin": share(100.0 - self.pitch_spread),
+            "pitchMax": share(100.0 + self.pitch_spread),
             "noRepeat": true,
             "priority": self.priority,
             "maxInstances": self.instances,
@@ -127,6 +127,12 @@ mod tests {
             "noRepeat": true, "priority": 128, "maxInstances": 4, "limitMode": "steal",
         });
         assert_eq!(cue, expected);
+
+        let odd = CueSettings {
+            volume_spread: 7.0,
+            ..CueSettings::default()
+        };
+        assert!(odd.to_json(&sounds).contains("\"volumeMin\": 0.93\n"));
     }
 
     #[test]
