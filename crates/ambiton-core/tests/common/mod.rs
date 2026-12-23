@@ -21,6 +21,8 @@ pub struct Limits {
     pub floor: fn(u8) -> f32,
     /// Whether the first sample has to be near silence. A hit may start loud.
     pub quiet_start: bool,
+    /// Loops do not end in silence.
+    pub ends_silent: bool,
 }
 
 pub fn variants(category: Category) -> std::ops::Range<u8> {
@@ -48,7 +50,8 @@ pub fn check(limits: Limits, patch: &Patch, sr: f32) {
     );
     // Ends close to silence, and starts there unless the sound is a hit.
     let first = frames.first().filter(|_| limits.quiet_start);
-    for edge in [first, frames.last()].into_iter().flatten() {
+    let last = frames.last().filter(|_| limits.ends_silent);
+    for edge in [first, last].into_iter().flatten() {
         assert!(
             edge[0].abs().max(edge[1].abs()) < 1.0e-3,
             "{edge:?} {patch:?}"

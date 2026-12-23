@@ -13,18 +13,21 @@ const CATEGORIES: [Limits; 3] = [
         seconds: (0.08, 6.0),
         floor: |_| 0.1,
         quiet_start: true,
+        ends_silent: true,
     },
     Limits {
         category: Category::Ui,
         seconds: (0.028, 0.4),
         floor: |_| 0.08,
         quiet_start: true,
+        ends_silent: true,
     },
     Limits {
         category: Category::SciFi,
         seconds: (0.08, 6.0),
         floor: |_| 0.1,
         quiet_start: true,
+        ends_silent: true,
     },
 ];
 

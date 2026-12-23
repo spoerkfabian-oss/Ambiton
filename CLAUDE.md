@@ -42,6 +42,8 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 3. Run the shared checks of `tests/common/mod.rs` on the new category, as `tests/oneshots.rs` does.
 4. Tick it off in `ROADMAP.md`.
 
+Sustained generators (Ambience, Engines) offer `tune(&Patch)` instead of `is_finished`, never end by themselves, and are checked by `tests/sustained.rs`. `generators/wind.rs` is the example. `Param::Decay` is their "Motion" slider.
+
 ## Agents
 
 From `spoerkfabian-oss/ClaudeCode_Agents_Coding`, installed in `.claude/`. Change them there and rerun its `install.sh` with this repository's path.

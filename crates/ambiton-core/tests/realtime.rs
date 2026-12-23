@@ -56,6 +56,7 @@ fn engine_never_allocates() {
             }));
             assert_eq!(heap_calls(|| engine.process(&mut block)), 0);
         }
+        assert!(control.tune([0.9; 5]));
         // Run past the end of the sound.
         for _ in 0..1_500 {
             assert_eq!(heap_calls(|| engine.process(&mut block)), 0);

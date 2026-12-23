@@ -4,16 +4,16 @@ mod common;
 
 use ambiton_core::dsp::Svf;
 use ambiton_core::patch::{Category, Param, Patch};
-use ambiton_core::render::render;
+use ambiton_core::render::{peak, render};
 use common::{Limits, SR};
 
 const IMPACTS: Limits = Limits {
     category: Category::Impacts,
     seconds: (0.04, 6.01),
-    // Footstep at its gentlest is faint, but still audible.
     // A soft step and the lightest tap of tiny pebbles are quiet.
     floor: |variant| if matches!(variant, 0 | 5) { 0.05 } else { 0.1 },
     quiet_start: false,
+    ends_silent: true,
 };
 
 #[test]

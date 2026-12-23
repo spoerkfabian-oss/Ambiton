@@ -33,7 +33,7 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 
 ### Phase 4: Sustained generators
 
-- [ ] Smoothed live macros and note-off
+- [x] Smoothed live macros and note-off
 - [ ] Wind / Ambience
 - [ ] Engines / Rumbles
 - [ ] Seamless loop export

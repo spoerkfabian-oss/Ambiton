@@ -7,3 +7,4 @@ pub mod laser;
 pub mod stone;
 pub mod ui;
 pub mod whoosh;
+pub mod wind;

@@ -72,7 +72,22 @@ impl Category {
             Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
             Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
             Self::SciFi => &["Laser", "Blaster", "Charge", "Zap", "Teleport"],
-            Self::Ambience | Self::Engines => &[],
+            Self::Ambience => &["Wind"],
+            Self::Engines => &[],
+        }
+    }
+
+    /// Sustained sounds play until stopped and follow the sliders live.
+    pub fn is_sustained(self) -> bool {
+        matches!(self, Self::Ambience | Self::Engines)
+    }
+
+    /// What a slider is called here. Endless sounds have no decay, so there the
+    /// slider sets how much the sound moves.
+    pub fn param_name(self, param: Param) -> &'static str {
+        match param {
+            Param::Decay if self.is_sustained() => "Motion",
+            _ => param.name(),
         }
     }
 

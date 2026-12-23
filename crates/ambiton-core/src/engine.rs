@@ -1,7 +1,7 @@
 //! The real-time mixer. [`Engine`] lives on the audio thread and [`Controller`]
 //! on the UI thread. They share a lock-free queue and a few atomics.
 
-use crate::patch::Patch;
+use crate::patch::{PARAM_COUNT, Patch};
 use crate::voice::Voice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -11,11 +11,14 @@ const QUEUE_CAPACITY: usize = 64;
 /// Bounds the work a single callback spends on commands.
 const MAX_COMMANDS_PER_BLOCK: usize = 8;
 const CHOKE_SECONDS: f32 = 0.008;
+/// How long a sustained sound takes to die away after Stop.
+const RELEASE_SECONDS: f32 = 0.35;
 const VOLUME_SMOOTH_SECONDS: f32 = 0.01;
 
 #[derive(Clone, Copy, Debug)]
 enum Command {
     Play(Patch),
+    Tune([f32; PARAM_COUNT]),
     Stop,
 }
 
@@ -77,6 +80,12 @@ impl Controller {
         self.commands.push(Command::Play(patch)).is_ok()
     }
 
+    /// Moves the sliders of the sustained sound that is playing.
+    pub fn tune(&mut self, params: [f32; PARAM_COUNT]) -> bool {
+        self.commands.push(Command::Tune(params)).is_ok()
+    }
+
+    /// One-shots end at once, sustained sounds die away.
     pub fn stop(&mut self) -> bool {
         self.commands.push(Command::Stop).is_ok()
     }
@@ -93,8 +102,9 @@ impl Engine {
         for _ in 0..MAX_COMMANDS_PER_BLOCK {
             match self.commands.pop() {
                 Ok(Command::Play(patch)) => self.start(&patch),
+                Ok(Command::Tune(params)) => self.tune(params),
                 Ok(Command::Stop) => {
-                    self.choke_all();
+                    self.fade_all(RELEASE_SECONDS);
                 }
                 Err(_) => break,
             }
@@ -136,7 +146,7 @@ impl Engine {
     }
 
     fn start(&mut self, patch: &Patch) {
-        let audible = self.choke_all();
+        let audible = self.fade_all(CHOKE_SECONDS);
         // Prefer a free slot, otherwise steal the one that has faded furthest.
         let mut best = 0;
         for i in 1..VOICES {
@@ -156,16 +166,31 @@ impl Engine {
         };
     }
 
-    /// Fades out everything and drops voices that have not started yet. Returns
-    /// whether anything can still be heard.
-    fn choke_all(&mut self) -> bool {
-        let fade = 1.0 / (CHOKE_SECONDS * self.sample_rate);
+    fn tune(&mut self, params: [f32; PARAM_COUNT]) {
+        for slot in self.slots.iter_mut() {
+            // A sound that fades out keeps its last colour.
+            if slot.gain > 0.0 && slot.fade == 0.0 {
+                slot.voice.tune(params);
+            }
+        }
+    }
+
+    /// Fades out everything and drops voices that have not started yet.
+    /// `sustained_seconds` is for sustained sounds, all others stop at once.
+    /// Returns whether anything can still be heard.
+    fn fade_all(&mut self, sustained_seconds: f32) -> bool {
         let mut audible = false;
         for slot in &mut self.slots {
             if slot.delay > 0 || slot.voice.is_finished() {
                 slot.gain = 0.0;
             }
-            slot.fade = fade;
+            let seconds = if slot.voice.is_sustained() {
+                sustained_seconds
+            } else {
+                CHOKE_SECONDS
+            };
+            // Never slows down a fade that is already under way.
+            slot.fade = slot.fade.max(1.0 / (seconds * self.sample_rate));
             audible |= slot.gain > 0.0;
         }
         audible

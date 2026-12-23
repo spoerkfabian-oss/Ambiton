@@ -3,7 +3,7 @@
 ```
  UI thread (egui)                                     Audio thread (cpal callback)
  ┌──────────────────────┐   lock-free SPSC queue     ┌──────────────────────────┐
- │ App: edits a Patch   │ ── Play(Patch) / Stop ───▶ │ Engine: 8 voice slots    │
+ │ App: edits a Patch   │ ── Play / Tune / Stop ────▶ │ Engine: 8 voice slots    │
  │                      │ ── atomic volume ────────▶ │  └ Voice → Generator     │
  └───┬──────────────▲───┘ ◀─ atomic "device lost" ── └──────────────────────────┘
      │ Patch        │ waveform, spectrum
@@ -26,7 +26,8 @@ Each export runs on its own worker thread, and so does each open file dialog.
 - **Voices are allocated once.** Generators are fixed-size structs behind an enum in a buffer created with the engine, so starting or stealing a voice overwrites a slot and never touches the heap.
 - **Triggering chokes the previous sound.** It fades out within 8 ms and the new one starts after that. Overlapping them would exceed full scale and crackle.
 - **Stereo inside, mono on demand.** The two channels are kept mono-compatible, so mono export for 3D-positioned game audio does not cancel.
-- **Macros are read at trigger time.** Sustained sounds will add live, smoothed macros.
+- **One-shots read the macros once, sustained sounds follow them.** A category is one or the other (`Category::is_sustained`). `Voice` smooths the sliders of a sustained sound and hands them to `tune` every 32 samples. It also fades the sound in, and the engine lets it die away after Stop.
+- **Files of sustained sounds are seamless loops.** What would follow the end is blended into the start (`render_loop`).
 
 ## Crates
 
