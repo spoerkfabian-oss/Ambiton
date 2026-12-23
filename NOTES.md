@@ -39,13 +39,15 @@
 - 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
 - 2026-12-23 **Engines and Rumble share one loudness, -20 LUFS at default sliders, and Wind lies at -26, by a fixed gain each.** The owner heard Wind and Rumble as much too loud; they were 12 and 7 dB above the engines. An automatic level would pump and flatten Intensity.
 - 2026-12-23 **Engines got rushing gas, intake, a ringing block and a silencer with two chambers.** The owner heard the first version as fake and the Motorbike as terrible. Measured, it had almost nothing above 1 kHz, and the Motorbike fell nearly silent between shots.
-- 2026-12-23 **Car and Rumble were approved by ear.** Do not change their output without asking.
+- 2026-12-23 **Car, Truck, Motorbike and Rumble were approved by ear.** Do not change their output without asking. The Motorbike is a V4, which the owner chose as a mixture of a V-twin and an inline four.
 - 2026-12-23 **V8 and Truck got softer pulses, less knock and fewer weak combustions.** The owner heard a building site in the V8 and found the Truck odd. The V8 also jumped between left and right, because each side had its own ear.
+- 2026-12-23 **Superbike is modelled on a BMW S 1000 RR** (owner request): even firing, crankshaft with 180 degrees, up to 14,200 turns, four into two into one, and a flap in the exhaust that opens with the speed (https://www.press.bmwgroup.com, https://en.wikipedia.org/wiki/BMW_S1000RR, read as search summaries). Lengths and levels are our own estimates.
+- 2026-12-23 **V8 revs to about 7,000 turns** (owner request). Its default speed rises only a little, because the burble that the owner liked blurs into a hum at higher speeds.
+- 2026-12-23 **Gusts of Wind are slower and swell by a factor.** The old speed ran into a hard floor in every lull, which sounded chopped.
 
 ## Open issues
 
-- The owner wants a Motorbike between a V-twin and an inline four, and has to choose: `BIKE_1` (V4, in use) or `BIKE_2` (cross-plane four) in `engine_designs.rs`. Then remove the other.
-- V8, Truck, Motorbike and the level of Wind need the owner's next listening test.
+- Superbike, the faster V8 and the smoother Wind need the owner's next listening test.
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
 

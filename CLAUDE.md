@@ -32,7 +32,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 - Every slider combination is finite, audible, within ±1 and survives a mono mixdown.
 - Constant saturation makes hits sound like game punches. Use `strike::limit`, which only bends peaks.
 - No loud sine with a falling pitch: it turns any impact into a kick drum. Use filtered noise for weight, and many inharmonic modes for solid materials.
-- Metal, Glass, Car and Rumble were approved by ear. Do not change their output without asking.
+- Metal, Glass, Car, Truck, Motorbike and Rumble were approved by ear. Do not change their output without asking.
 - Read macros with `Patch::get`, which sanitizes them.
 
 ## Adding a generator

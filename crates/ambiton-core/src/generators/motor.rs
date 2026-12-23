@@ -194,7 +194,8 @@ impl Motor {
         }
 
         let open = octaves(self.load + 0.15 * (self.grit - 0.4) - 0.2, 3.2);
-        let silencer_hz = design.silencer_hz * open * octaves(self.size, -0.8);
+        let flap = self.speed.powf(design.flap);
+        let silencer_hz = design.silencer_hz * flap * open * octaves(self.size, -0.8);
         for filter in &mut self.silencer {
             filter.set(silencer_hz, 0.6, sr);
         }
@@ -216,7 +217,7 @@ impl Motor {
                 filter.set(hz * jet.powf(0.25) * octaves(self.size, -0.8), 0.5, sr);
             }
         }
-        let rush = design.flow * jet.powf(1.1) * lerp(0.6, 1.6, self.grit);
+        let rush = design.flow * flap * jet.powf(1.1) * lerp(0.6, 1.6, self.grit);
         self.rush_step = (rush - self.rush) / CONTROL as f32;
 
         for (filter, ratio) in self.intake.iter_mut().zip([1.0, 2.6]) {

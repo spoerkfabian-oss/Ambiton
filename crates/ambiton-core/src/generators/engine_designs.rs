@@ -43,6 +43,9 @@ pub struct Design {
     pub reflection: f32,
     /// The silencer lets less through above this.
     pub silencer_hz: f32,
+    /// A flap in the exhaust that opens with the speed and lets out more gas noise
+    /// and highs: 0 for none.
+    pub flap: f32,
     /// Time through the two chambers of the silencer and back, and what they reflect.
     pub chamber_seconds: [f32; 2],
     pub chamber_reflection: f32,
@@ -81,6 +84,7 @@ impl Design {
         pipe_seconds: [0.0061, 0.0083],
         reflection: 0.55,
         silencer_hz: 2600.0,
+        flap: 0.0,
         chamber_seconds: [0.0013, 0.0021],
         chamber_reflection: 0.35,
         flow: 0.1,
@@ -105,8 +109,8 @@ impl Design {
             fires(0.75, 0.1, 0.87),
             fires(0.875, 0.1, 0.87),
         ],
-        rpm: 1_700.0,
-        rpm_range: 3.0,
+        rpm: 2_000.0,
+        rpm_range: 3.6,
         spread: 0.08,
         rise_seconds: 0.000_9,
         fall_seconds: 0.0045,
@@ -117,6 +121,7 @@ impl Design {
         pipe_seconds: [0.0088, 0.0105],
         reflection: 0.6,
         silencer_hz: 1_700.0,
+        flap: 0.0,
         chamber_seconds: [0.0016, 0.0027],
         chamber_reflection: 0.4,
         flow: 0.07,
@@ -126,7 +131,7 @@ impl Design {
         clatter: 0.25,
         block_hz: 600.0,
         knock_seconds: 0.004,
-        gain: 0.71,
+        gain: 0.57,
     };
     /// A large six-cylinder diesel: slow, with hard combustion.
     pub const TRUCK: Self = Self {
@@ -150,6 +155,7 @@ impl Design {
         pipe_seconds: [0.0105, 0.0133],
         reflection: 0.5,
         silencer_hz: 1500.0,
+        flap: 0.0,
         chamber_seconds: [0.0021, 0.0034],
         chamber_reflection: 0.35,
         flow: 0.07,
@@ -163,7 +169,7 @@ impl Design {
     };
     /// Two pairs of cylinders in a V: a pair of shots, then a pause, as in a
     /// V-twin, but fast enough to become a tone.
-    pub const BIKE_1: Self = Self {
+    pub const MOTORBIKE: Self = Self {
         cylinders: &[
             fires(0.0, 0.8, 0.5),
             fires(0.125, 0.5, 0.75),
@@ -182,6 +188,7 @@ impl Design {
         pipe_seconds: [0.0041, 0.005],
         reflection: 0.55,
         silencer_hz: 3200.0,
+        flap: 0.0,
         chamber_seconds: [0.0009, 0.0015],
         chamber_reflection: 0.35,
         flow: 0.13,
@@ -193,36 +200,38 @@ impl Design {
         knock_seconds: 0.003,
         gain: 0.455,
     };
-    /// Four cylinders in a row on a cross-plane crankshaft: fast and even in
-    /// weight, but uneven in time.
-    pub const BIKE_2: Self = Self {
+    /// Four cylinders in a row that scream up to 14,200 turns, after a BMW
+    /// S 1000 RR. It fires evenly; pairs of cylinders share a pipe, four into two
+    /// into one, and the airbox howls.
+    pub const SUPERBIKE: Self = Self {
         cylinders: &[
-            fires(0.0, 0.7, 0.65),
-            fires(0.375, 0.65, 0.7),
-            fires(0.625, 0.7, 0.65),
-            fires(0.75, 0.65, 0.7),
+            fires(0.0, 0.95, 0.4),
+            fires(0.25, 0.4, 0.8),
+            fires(0.5, 0.95, 0.4),
+            fires(0.75, 0.4, 0.8),
         ],
-        rpm: 4_300.0,
-        rpm_range: 2.6,
-        spread: 0.1,
-        rise_seconds: 0.000_35,
-        fall_seconds: 0.0023,
-        radiation_hz: 260.0,
-        misfire: 0.5,
-        tearing: 0.7,
-        ears: [0.68, 0.52],
-        pipe_seconds: [0.0041, 0.005],
-        reflection: 0.55,
-        silencer_hz: 3200.0,
-        chamber_seconds: [0.0009, 0.0015],
-        chamber_reflection: 0.35,
-        flow: 0.13,
-        intake: 0.28,
-        intake_hz: 420.0,
-        knock: 0.06,
-        clatter: 0.35,
-        block_hz: 1000.0,
-        knock_seconds: 0.003,
-        gain: 0.33,
+        rpm: 6_000.0,
+        rpm_range: 2.5,
+        spread: 0.2,
+        rise_seconds: 0.000_22,
+        fall_seconds: 0.0014,
+        radiation_hz: 300.0,
+        misfire: 0.8,
+        tearing: 1.0,
+        ears: [0.66, 0.54],
+        pipe_seconds: [0.0029, 0.0037],
+        reflection: 0.6,
+        silencer_hz: 5_000.0,
+        flap: 0.6,
+        chamber_seconds: [0.000_62, 0.001_05],
+        chamber_reflection: 0.5,
+        flow: 0.14,
+        intake: 0.6,
+        intake_hz: 620.0,
+        knock: 0.05,
+        clatter: 0.15,
+        block_hz: 1_300.0,
+        knock_seconds: 0.002,
+        gain: 0.275,
     };
 }

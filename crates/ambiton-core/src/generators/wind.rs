@@ -33,7 +33,7 @@ pub struct Wind {
 impl Wind {
     pub fn new(patch: &Patch, sample_rate: f32) -> Self {
         let mut rng = Rng::new(patch.seed);
-        let gusts = Drift::new([0.09, 0.23, 0.47, 1.1], &mut rng, sample_rate);
+        let gusts = Drift::new([0.05, 0.11, 0.23, 0.47], &mut rng, sample_rate);
         let filter = Svf::new(400.0, 1.0, sample_rate);
         let mut wind = Self {
             sample_rate,
@@ -66,8 +66,9 @@ impl Wind {
 
     fn update(&mut self) {
         let gust = self.gusts.advance(CONTROL, octaves(self.motion, 2.0));
-        // Speed of the air, around 1.
-        let speed = (1.0 + lerp(0.15, 1.3, self.motion) * gust).max(0.15);
+        // Speed of the air, around 1. It swells and calms down by the same factor,
+        // so that a lull never runs into a hard floor.
+        let speed = (lerp(0.15, 1.1, self.motion) * gust).exp();
         let hz = self.tone * lerp(0.7, 1.3, self.intensity) * speed;
         let bands = [
             (180.0 * hz, 0.7, 0.0),

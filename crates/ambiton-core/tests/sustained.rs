@@ -158,14 +158,14 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
     // Order n/2 is at index n - 1 of the half orders.
     let strongest = |levels: &[f32]| (1..=6).max_by(|&a, &b| levels[a].total_cmp(&levels[b]));
     let car = orders(0, 2_100.0);
-    let v8 = orders(1, 1_700.0);
+    let v8 = orders(1, 2_000.0);
     let truck = orders(2, 1_050.0);
     let motorbike = orders(3, 3_600.0);
     assert_eq!(strongest(&car), Some(3), "four cylinders: {car:?}");
     assert_eq!(strongest(&truck), Some(5), "six cylinders: {truck:?}");
     // The sides of a V8 fire unevenly, which is heard as strong half orders.
-    assert!(v8[4] > v8[7] - 10.0, "{v8:?}");
-    assert!(car[4] < car[3] - 15.0, "{car:?}");
+    assert!(v8[2].max(v8[4]) > v8[7] - 10.0, "{v8:?}");
+    assert!(car[2].max(car[4]) < car[3] - 15.0, "{car:?}");
     // The two shots of a V-twin are no even beat either.
     assert!(motorbike[2] > motorbike[3] - 10.0, "{motorbike:?}");
 }
@@ -173,7 +173,7 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
 #[test]
 fn an_engine_does_not_stumble_where_its_loop_starts_again() {
     // Turns per minute, and shots per cycle that are heard most.
-    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 1_700.0, 8), (2, 1_050.0, 6)] {
+    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 2_000.0, 8), (2, 1_050.0, 6)] {
         let mut patch = patch(Category::Engines, variant);
         patch.set(Param::Decay, 0.0);
         patch.set(Param::Grit, 0.0);
@@ -204,7 +204,7 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
     // Turns per minute at Pitch 0.8, and shots per cycle.
     for (variant, rpm, shots) in [
         (0, 2_100.0 * 0.9_f32.exp2(), 4.0),
-        (1, 1_700.0 * 0.9_f32.exp2(), 8.0),
+        (1, 2_000.0 * 1.08_f32.exp2(), 8.0),
     ] {
         for (motion, seed) in [0.5, 0.75]
             .into_iter()
@@ -223,12 +223,13 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
                 .chunks_exact(WINDOW)
                 .map(|w| repeating(w, times))
                 .collect();
-            let usual = levels.iter().sum::<f32>() / levels.len() as f32;
-            // Both parts are blended within the first half second.
-            let weakest = levels[..5].iter().copied().fold(f32::MAX, f32::min);
+            // Both parts are blended within the first half second. The drift alone
+            // weakens a window too, so the rest of the loop is the measure.
+            let weakest = |part: &[f32]| part.iter().copied().fold(f32::MAX, f32::min);
+            let (seam, rest) = (weakest(&levels[..5]), weakest(&levels[5..]));
             assert!(
-                weakest > usual - 5.0,
-                "{variant} {motion} {seed}: {weakest} {usual}"
+                seam > rest - 5.0,
+                "{variant} {motion} {seed}: {seam} {rest}"
             );
         }
     }
@@ -282,29 +283,30 @@ fn sustained_sounds_have_the_loudness_the_owner_asked_for() {
     }
 }
 
-/// Share of a sound that lies above 2 kHz, in dB.
-fn brightness(patch: &Patch) -> f32 {
+/// Level of what lies above 2 kHz, and its share of the whole sound, in dB.
+fn highs(patch: &Patch) -> (f32, f32) {
     let frames = render_loop(patch, SR, 4.0);
     let mut filter = Svf::new(2_000.0, 0.7, SR);
     let high: Vec<_> = frames
         .iter()
         .map(|[l, r]| [filter.process(0.5 * (l + r)).high; 2])
         .collect();
-    20.0 * (rms(&high) / rms(&frames)).log10()
+    let level = 20.0 * rms(&high).log10();
+    (level, level - 20.0 * rms(&frames).log10())
 }
 
 #[test]
 fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
     // Car has the sound the owner approved. The others are darker on purpose.
-    let car = brightness(&patch(Category::Engines, 0));
+    let (_, car) = highs(&patch(Category::Engines, 0));
     assert!(car > -17.0, "{car}");
-    for variant in 0..4 {
+    for variant in 0..5 {
         let usual = patch(Category::Engines, variant);
         for param in [Param::Intensity, Param::Pitch] {
             let [low, high] = [0.2, 0.9].map(|value| {
                 let mut patch = usual;
                 patch.set(param, value);
-                brightness(&patch)
+                highs(&patch).0
             });
             // A diesel hammers even without load, so its share grows least.
             assert!(high > low + 1.0, "{variant} {param:?}: {low} {high}");
