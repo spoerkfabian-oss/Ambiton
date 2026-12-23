@@ -45,6 +45,16 @@ scripts/make-linux-packages.sh 0
 sudo apt install ./target/packages/Ambiton-linux-amd64.deb
 ```
 
+## Find stutters with Timesaver
+
+This records how long audio blocks, window frames, previews and exports take:
+
+```
+cargo run --release --features profiling -- --profile ambiton.trace
+```
+
+Use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
+
 ## License
 
 Ambiton is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

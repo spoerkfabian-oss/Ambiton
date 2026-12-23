@@ -1,6 +1,7 @@
 //! Writes sounds as WAV files on a worker thread. Existing files are never
 //! overwritten.
 
+use crate::profiling;
 use crate::sound_cue::{self, CueSettings};
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{render, render_loop};
@@ -77,6 +78,7 @@ impl Export {
         let total = patches.len();
         let (tx, result) = channel();
         let worker = std::thread::spawn(move || {
+            profiling::register_thread("Export");
             // Fails only if the export was dropped, and then nobody is waiting.
             let _ = tx.send(write(&patches, &folder, &name, format, cue, &shared));
         });
@@ -185,6 +187,7 @@ fn write_sounds(
         if progress.cancel.load(Ordering::Relaxed) {
             break;
         }
+        profiling::zone!("Export sound");
         let rate = format.sample_rate as f32;
         let frames = if patch.category.is_sustained() {
             render_loop(patch, rate, format.loop_seconds)

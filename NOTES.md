@@ -14,6 +14,9 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **Recording for Timesaver** (`profiling.rs`) needs the feature `profiling` and `--profile <file>`. Released builds do not contain it. Live sending waits for Timesaver's phase 4 (owner decision).
+  - The audio thread belongs to cpal, so it registers itself in its first callback. That allocates once. Measuring also reads the clock. Both happen only while recording, and are the only exceptions to rules 1 and 3 of `CLAUDE.md`.
+  - `trace-client` comes from the Timesaver repository at a fixed commit. Cargo reads it even for builds without the feature, so that repository must stay public. It has no license file yet; clear that before shipping a build with the feature.
 - 2026-12-23 **Presets end in `.ambiton`** so that a double-click opens them (owner decision). `ambiton <file>` opens a preset at start. The content is the same JSON as before, and `.json` presets still load.
 - 2026-12-23 **Ungine Sound Cues** (`sound_cue.rs`) follow `engine/src/Audio/SoundCue.cpp` of Ungine at `cd14685`; its own loader read an exported cue correctly. The owner asked for a configurable template only if the format was unknown, so there is none. Mapping:
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.

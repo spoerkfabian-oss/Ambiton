@@ -5,6 +5,7 @@ use crate::export_window::ExportWindow;
 use crate::history::History;
 use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
+use crate::profiling;
 use crate::settings::Settings;
 use crate::update::Updater;
 use ambiton_core::dsp::Rng;
@@ -372,6 +373,7 @@ impl eframe::App for App {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        profiling::zone!("Logic");
         if let Some(preview) = self.worker.latest() {
             self.preview = preview;
         }
@@ -419,6 +421,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        profiling::zone!("Window");
         Panel::bottom("status").show(ui, |ui| self.status(ui));
         Panel::left("categories")
             .resizable(false)
@@ -430,6 +433,7 @@ impl eframe::App for App {
             self.open_audio();
         }
         self.updater.show(ui.ctx());
+        profiling::frame_mark!("Frame");
     }
 }
 

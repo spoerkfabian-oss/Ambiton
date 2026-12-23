@@ -47,7 +47,8 @@ This completes the MVP.
 - [x] Remember settings between starts
 - [x] Export as Ungine Sound Cue
 - [x] Open presets by double-click, with an extension of their own
-- [ ] Live timing for the Timesaver profiler
+- [x] Record traces for the Timesaver profiler
+- [ ] Send them live, once Timesaver can receive them
 - [ ] A/B compare, factory presets
 - [ ] Oversampled saturation
 - [x] License: MIT OR Apache-2.0

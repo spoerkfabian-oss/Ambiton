@@ -1,5 +1,6 @@
 //! Renders waveform previews on a worker thread, so slider drags stay smooth.
 
+use crate::profiling;
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{peak, render, waveform};
 use ambiton_core::spectrum::spectrum;
@@ -32,11 +33,13 @@ impl PreviewWorker {
         let (requests, request_rx) = channel::<Patch>();
         let (result_tx, results) = channel();
         std::thread::spawn(move || {
+            profiling::register_thread("Preview");
             while let Ok(mut patch) = request_rx.recv() {
                 // Only the newest request matters.
                 while let Ok(newer) = request_rx.try_recv() {
                     patch = newer;
                 }
+                profiling::zone!("Preview");
                 let frames = render(&patch, SAMPLE_RATE);
                 let preview = Preview {
                     columns: waveform(&frames, COLUMNS),

@@ -1,5 +1,6 @@
 //! Connects the core engine to the default output device.
 
+use crate::profiling;
 use ambiton_core::engine::{Controller, Engine, engine};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedBufferSize};
@@ -136,10 +137,22 @@ fn build<T: SizedSample + FromSample<f32>>(
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let mut block = [[0.0_f32; 2]; BLOCK];
+    let mut is_registered = false;
     device.build_output_stream(
         config,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            assert_no_alloc::assert_no_alloc(|| fill(data, channels, &mut engine, &mut block));
+            // cpal owns this thread, so it can only register from in here. That allocates,
+            // but just once, and only while recording for the profiler.
+            if !is_registered {
+                profiling::register_thread("Audio");
+                is_registered = true;
+            }
+            assert_no_alloc::assert_no_alloc(|| {
+                profiling::zone!("Audio block");
+                profiling::counter!("Audio buffer", (data.len() / channels) as f64);
+                fill(data, channels, &mut engine, &mut block);
+            });
+            profiling::frame_mark!("Audio");
         },
         // May run on the audio thread: touch atomics only, never log or lock.
         move |err: cpal::Error| match err.kind() {
