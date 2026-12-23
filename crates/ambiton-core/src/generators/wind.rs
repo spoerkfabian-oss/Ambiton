@@ -3,10 +3,9 @@
 //! Wind is noise whose colour follows its speed: gusts are louder and brighter.
 //! Edges and gaps in its way add a faint whistle.
 
-use crate::dsp::{Rng, Svf, flush, lerp, octaves};
+use crate::dsp::{Drift, Rng, Svf, flush, lerp, octaves};
 use crate::patch::{Param, Patch};
 use crate::strike::limit;
-use std::f32::consts::TAU;
 
 /// Samples between updates of the filters.
 const CONTROL: u32 = 16;
@@ -16,8 +15,7 @@ pub struct Wind {
     sample_rate: f32,
     rng: Rng,
     countdown: u32,
-    /// Slow waves of unrelated length that add up to gusts.
-    gusts: [(f32, f32); 4],
+    gusts: Drift,
     filters: [[Svf; BANDS]; 2],
     levels: [f32; BANDS],
     gain: f32,
@@ -33,10 +31,7 @@ pub struct Wind {
 impl Wind {
     pub fn new(patch: &Patch, sample_rate: f32) -> Self {
         let mut rng = Rng::new(patch.seed);
-        let gusts = [0.09, 0.23, 0.47, 1.1].map(|hz| {
-            let hz = hz * lerp(0.8, 1.25, rng.unipolar());
-            (rng.unipolar(), hz / sample_rate)
-        });
+        let gusts = Drift::new([0.09, 0.23, 0.47, 1.1], &mut rng, sample_rate);
         let filter = Svf::new(400.0, 1.0, sample_rate);
         let mut wind = Self {
             sample_rate,
@@ -68,12 +63,7 @@ impl Wind {
     }
 
     fn update(&mut self) {
-        let mut gust = 0.0;
-        for (phase, step) in &mut self.gusts {
-            let speed = octaves(self.motion, 2.0);
-            *phase = (*phase + *step * speed * CONTROL as f32).fract();
-            gust += 0.25 * (TAU * *phase).sin();
-        }
+        let gust = self.gusts.advance(CONTROL, octaves(self.motion, 2.0));
         // Speed of the air, around 1.
         let speed = (1.0 + lerp(0.15, 1.3, self.motion) * gust).max(0.15);
         let hz = self.tone * lerp(0.7, 1.3, self.intensity) * speed;
