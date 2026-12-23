@@ -2,7 +2,7 @@
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
 
-**Status:** Phase 1. The Footsteps / Impacts generator works. Other categories, randomize, WAV export and presets follow, see [ROADMAP.md](ROADMAP.md).
+**Status:** Footsteps / Impacts, Whooshes, UI sounds and Sci-Fi / Lasers work. The sustained categories, randomize, WAV export and presets follow, see [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
