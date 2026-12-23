@@ -44,5 +44,12 @@ binaries = [{ path = "ambiton", main = true }]
 # build.txt holds the build number, release.yml writes it.
 resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE", "../../target/build.txt"]
 
+[[package.metadata.packager.file-associations]]
+extensions = ["ambiton"]
+name = "Ambiton preset"
+description = "Ambiton preset"
+mime-type = "application/x-ambiton"
+role = "editor"
+
 [package.metadata.packager.nsis]
 installer-icon = "assets/icon.ico"

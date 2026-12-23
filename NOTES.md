@@ -14,6 +14,7 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **Presets end in `.ambiton`** so that a double-click opens them (owner decision). `ambiton <file>` opens a preset at start. The content is the same JSON as before, and `.json` presets still load.
 - 2026-12-23 **Ungine Sound Cues** (`sound_cue.rs`) follow `engine/src/Audio/SoundCue.cpp` of Ungine at `cd14685`; its own loader read an exported cue correctly. The owner asked for a configurable template only if the format was unknown, so there is none. Mapping:
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
   - `volumeMin` to `volumeMax`: 1 minus "Random volume" to 1, so nothing gets louder than exported.

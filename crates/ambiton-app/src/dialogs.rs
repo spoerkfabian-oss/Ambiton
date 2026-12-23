@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-const FILTER: (&str, &[&str]) = ("Ambiton preset", &["json"]);
+/// Before `.ambiton`, presets were plain `.json` files. The first is for new ones.
+pub const PRESET_EXTENSIONS: &[&str] = &["ambiton", "json"];
+const PRESET: &str = "Ambiton preset";
 
 /// A dialog that may still be open.
 pub struct Dialog(Receiver<Option<PathBuf>>);
@@ -23,10 +25,10 @@ impl Dialog {
     }
 
     pub fn save_preset(name: &str) -> Self {
-        let name = format!("{name}.json");
+        let name = format!("{name}.{}", PRESET_EXTENSIONS[0]);
         Self::spawn(move || {
             rfd::FileDialog::new()
-                .add_filter(FILTER.0, FILTER.1)
+                .add_filter(PRESET, &PRESET_EXTENSIONS[..1])
                 .set_file_name(name)
                 .save_file()
         })
@@ -35,7 +37,7 @@ impl Dialog {
     pub fn load_preset() -> Self {
         Self::spawn(|| {
             rfd::FileDialog::new()
-                .add_filter(FILTER.0, FILTER.1)
+                .add_filter(PRESET, PRESET_EXTENSIONS)
                 .pick_file()
         })
     }

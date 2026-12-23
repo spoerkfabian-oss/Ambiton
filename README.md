@@ -33,7 +33,7 @@ cargo run --release
 - For engines, Pitch is the speed, Intensity the load, Size the size of the engine and Motion how unevenly it runs. For Rumble, Motion sets the swells.
 - **Export** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
 - **Export as Ungine Sound Cue** writes variations and a `.ucue` file into a folder inside `Content` of an Ungine project. The game then plays one of them at random, with slightly different volume and pitch.
-- **Presets** are small JSON files you can share.
+- **Presets** are small `.ambiton` files you can share. A double-click opens them. Older `.json` presets still load.
 
 ### Install your own build
 

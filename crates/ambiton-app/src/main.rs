@@ -14,6 +14,8 @@ mod settings;
 mod sound_cue;
 mod update;
 
+use std::path::PathBuf;
+
 /// Debug builds abort if the audio callback touches the heap.
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -25,6 +27,8 @@ fn icon() -> eframe::egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // `ambiton <file>` opens a preset. File managers call it like this.
+    let preset = std::env::args_os().nth(1).map(PathBuf::from);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ambiton")
@@ -37,6 +41,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "ambiton",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, preset)))),
     )
 }

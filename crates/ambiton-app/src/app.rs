@@ -15,6 +15,7 @@ use eframe::egui::{
     self, Button, CentralPanel, Color32, ColorImage, Key, Modifiers, Panel, RichText, Slider,
     TextureFilter, TextureHandle, TextureOptions, Vec2,
 };
+use std::path::PathBuf;
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
 pub const MUTED: Color32 = Color32::from_gray(150);
@@ -42,7 +43,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `preset` is a file to open instead of the last sound.
+    pub fn new(cc: &eframe::CreationContext<'_>, preset: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
         ctx.set_theme(egui::Theme::Dark);
         ctx.all_styles_mut(|style| {
@@ -51,12 +53,14 @@ impl App {
         });
         let stored = cc.storage.and_then(|s| s.get_string(SETTINGS_KEY));
         let settings = Settings::from_text(&stored.unwrap_or_default());
-        let patch = settings.sound();
+        let mut presets = Presets::default();
+        let opened = preset.and_then(|path| presets.open(path));
+        let patch = opened.unwrap_or_else(|| settings.sound());
         let worker = PreviewWorker::spawn(ctx.clone());
         worker.request(patch);
         let mut updater = Updater::default();
         updater.check_at_start();
-        Self {
+        let mut app = Self {
             logo: load_logo(ctx),
             patch,
             history: History::default(),
@@ -69,10 +73,14 @@ impl App {
             audio_window: AudioWindow::default(),
             worker,
             preview: Preview::default(),
-            presets: Presets::default(),
+            presets,
             export: ExportWindow::new(settings.export),
             updater,
+        };
+        if opened.is_some() && app.auto_play {
+            app.play();
         }
+        app
     }
 
     fn play(&mut self) {
