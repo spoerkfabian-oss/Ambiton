@@ -11,6 +11,7 @@ mod history;
 mod presets;
 mod preview;
 mod settings;
+mod sound_cue;
 mod update;
 
 /// Debug builds abort if the audio callback touches the heap.

@@ -45,6 +45,9 @@ This completes the MVP.
 - [x] Undo / redo
 - [x] Audio device and buffer size selection
 - [x] Remember settings between starts
+- [x] Export as Ungine Sound Cue
+- [ ] Open presets by double-click, with an extension of their own
+- [ ] Live timing for the Timesaver profiler
 - [ ] A/B compare, factory presets
 - [ ] Oversampled saturation
 - [x] License: MIT OR Apache-2.0

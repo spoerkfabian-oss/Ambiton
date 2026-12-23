@@ -53,7 +53,7 @@ Dependencies point one way, from bottom to top:
 | --- | --- |
 | Core | `ambiton-core`: `dsp`, `strike` (contacts, resonating bodies, echoes), `generators` |
 | Model | `ambiton-core`: `patch`, `voice`, `engine`, `render`, `spectrum`, `variation`, `preset` |
-| Services | `ambiton-app`: `audio`, `preview`, `export`, `dialogs`, `history`, `settings`, `update` |
+| Services | `ambiton-app`: `audio`, `preview`, `export`, `sound_cue`, `dialogs`, `history`, `settings`, `update` |
 | Interface and app | `ambiton-app`: `app`, `drawing`, `audio_window`, `export_window`, `presets`, `main` |
 
 `generators` reads its macros from `patch`, which itself depends on nothing.

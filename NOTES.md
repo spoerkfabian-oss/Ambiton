@@ -14,6 +14,11 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **Ungine Sound Cues** (`sound_cue.rs`) follow `engine/src/Audio/SoundCue.cpp` of Ungine at `cd14685`; its own loader read an exported cue correctly. The owner asked for a configurable template only if the format was unknown, so there is none. Mapping:
+  - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
+  - `volumeMin` to `volumeMax`: 1 minus "Random volume" to 1, so nothing gets louder than exported.
+  - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
+  - `priority` and `maxInstances`: "Priority" and "At once". `noRepeat` is always true, `limitMode` always `steal`.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, engines and ambiences included. An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.

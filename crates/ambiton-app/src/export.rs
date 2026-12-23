@@ -1,6 +1,7 @@
 //! Writes sounds as WAV files on a worker thread. Existing files are never
 //! overwritten.
 
+use crate::sound_cue::{self, CueSettings};
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{render, render_loop};
 use anyhow::{Context, anyhow, bail};
@@ -40,6 +41,14 @@ impl Default for Format {
     }
 }
 
+/// What an export has written.
+#[derive(Debug, PartialEq)]
+pub struct Written {
+    pub sounds: usize,
+    /// File name of the cue. Missing if none was wanted or the export was cancelled.
+    pub cue: Option<String>,
+}
+
 #[derive(Default)]
 struct Progress {
     done: AtomicUsize,
@@ -49,20 +58,27 @@ struct Progress {
 pub struct Export {
     progress: Arc<Progress>,
     total: usize,
-    result: Receiver<anyhow::Result<usize>>,
+    result: Receiver<anyhow::Result<Written>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Export {
-    /// Writes each patch to `folder` as `<name>_<number>.wav`.
-    pub fn start(patches: Vec<Patch>, folder: PathBuf, name: String, format: Format) -> Self {
+    /// Writes each patch to `folder` as `<name>_<number>.wav`, and on request a
+    /// cue that plays them.
+    pub fn start(
+        patches: Vec<Patch>,
+        folder: PathBuf,
+        name: String,
+        format: Format,
+        cue: Option<CueSettings>,
+    ) -> Self {
         let progress = Arc::new(Progress::default());
         let shared = Arc::clone(&progress);
         let total = patches.len();
         let (tx, result) = channel();
         let worker = std::thread::spawn(move || {
             // Fails only if the export was dropped, and then nobody is waiting.
-            let _ = tx.send(write_all(&patches, &folder, &name, format, &shared));
+            let _ = tx.send(write(&patches, &folder, &name, format, cue, &shared));
         });
         Self {
             progress,
@@ -82,8 +98,8 @@ impl Export {
         (self.progress.done.load(Ordering::Relaxed), self.total)
     }
 
-    /// The number of files written, once the export has ended. Reports it once.
-    pub fn result(&self) -> Option<anyhow::Result<usize>> {
+    /// What was written, once the export has ended. Reports it once.
+    pub fn result(&self) -> Option<anyhow::Result<Written>> {
         match self.result.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
@@ -116,17 +132,44 @@ pub fn file_name(text: &str) -> String {
     if name.is_empty() { "sound" } else { name }.to_owned()
 }
 
-fn write_all(
+fn write(
+    patches: &[Patch],
+    folder: &Path,
+    name: &str,
+    format: Format,
+    cue: Option<CueSettings>,
+    progress: &Progress,
+) -> anyhow::Result<Written> {
+    if cue.is_some() {
+        sound_cue::check_free(folder, name)?;
+    }
+    let sounds = write_sounds(patches, folder, name, format, progress)?;
+    let mut written = Written {
+        sounds: sounds.len(),
+        cue: None,
+    };
+    if let Some(settings) = cue
+        && sounds.len() == patches.len()
+    {
+        sound_cue::write(folder, name, &sounds, settings)?;
+        written.cue = Some(sound_cue::file_for(name));
+    }
+    Ok(written)
+}
+
+/// Returns the names of the new files.
+fn write_sounds(
     patches: &[Patch],
     folder: &Path,
     name: &str,
     format: Format,
     progress: &Progress,
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<Vec<String>> {
     let mut number = 1;
-    for (done, patch) in patches.iter().enumerate() {
+    let mut names = Vec::with_capacity(patches.len());
+    for patch in patches {
         if progress.cancel.load(Ordering::Relaxed) {
-            return Ok(done);
+            break;
         }
         let rate = format.sample_rate as f32;
         let frames = if patch.category.is_sustained() {
@@ -134,24 +177,27 @@ fn write_all(
         } else {
             render(patch, rate)
         };
-        let (file, path) = create_next(folder, name, &mut number)?;
+        let (file, file_name) = create_next(folder, name, &mut number)?;
         if let Err(e) = write_wav(file, &frames, format) {
+            let path = folder.join(file_name);
             // Do not leave half a sound behind.
             let _ = std::fs::remove_file(&path);
             return Err(e).with_context(|| format!("could not write {}", path.display()));
         }
-        progress.done.store(done + 1, Ordering::Relaxed);
+        names.push(file_name);
+        progress.done.store(names.len(), Ordering::Relaxed);
     }
-    Ok(patches.len())
+    Ok(names)
 }
 
-/// Creates the file with the next free number, starting at `number`.
-fn create_next(folder: &Path, name: &str, number: &mut u32) -> anyhow::Result<(File, PathBuf)> {
+/// Creates the file with the next free number, starting at `number`. Returns its name too.
+fn create_next(folder: &Path, name: &str, number: &mut u32) -> anyhow::Result<(File, String)> {
     while *number < 100_000 {
-        let path = folder.join(format!("{name}_{number:03}.wav"));
+        let file_name = format!("{name}_{number:03}.wav");
+        let path = folder.join(&file_name);
         *number += 1;
         match File::create_new(&path) {
-            Ok(file) => return Ok((file, path)),
+            Ok(file) => return Ok((file, file_name)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
                 return Err(e).with_context(|| format!("could not create {}", path.display()));
@@ -210,7 +256,9 @@ mod tests {
     };
 
     fn run(patches: &[Patch], folder: &Path, format: Format) -> anyhow::Result<usize> {
-        write_all(patches, folder, "step", format, &Progress::default())
+        let written = write(patches, folder, "step", format, None, &Progress::default())?;
+        assert_eq!(written.cue, None);
+        Ok(written.sounds)
     }
 
     #[test]
@@ -294,8 +342,9 @@ mod tests {
         assert!(format!("{error:#}").contains("step_001.wav"));
         let progress = Progress::default();
         progress.cancel.store(true, Ordering::Relaxed);
-        let written = write_all(&[Patch::default()], &folder, "step", FORMAT, &progress);
-        assert_eq!(written.unwrap(), 0);
+        let cue = Some(CueSettings::default());
+        let written = write(&[Patch::default()], &folder, "step", FORMAT, cue, &progress).unwrap();
+        assert_eq!((written.sounds, written.cue), (0, None));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -304,7 +353,7 @@ mod tests {
     fn dropping_a_running_export_leaves_only_whole_files() {
         let folder = temp("drop");
         let patches = batch(&Patch::default(), 0.5, 500, 1);
-        let export = Export::start(patches, folder.clone(), "step".into(), FORMAT);
+        let export = Export::start(patches, folder.clone(), "step".into(), FORMAT, None);
         while export.progress().0 == 0 {
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -315,6 +364,32 @@ mod tests {
             let wav = hound::WavReader::open(file.unwrap().path()).unwrap();
             assert!(wav.duration() > 0);
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_cue_lists_exactly_the_new_sounds_and_is_never_replaced() {
+        let folder = temp("cue");
+        std::fs::write(folder.join("step_002.wav"), "mine").unwrap();
+        let patches = batch(&Patch::default(), 0.5, 3, 1);
+        let export = |progress: &Progress| {
+            let cue = Some(CueSettings::default());
+            write(&patches, &folder, "step", FORMAT, cue, progress)
+        };
+        let written = export(&Progress::default()).unwrap();
+        assert_eq!((written.sounds, written.cue), (3, Some("step.ucue".into())));
+        let text = std::fs::read_to_string(folder.join("step.ucue")).unwrap();
+        let cue: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let sounds: Vec<_> = (0..3).map(|i| &cue["variants"][i]["sound"]).collect();
+        assert_eq!(sounds, ["step_001.wav", "step_003.wav", "step_004.wav"]);
+
+        // Stops before it writes sounds that no cue would use.
+        assert!(export(&Progress::default()).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 5);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("step.ucue")).unwrap(),
+            text
+        );
         std::fs::remove_dir_all(folder).unwrap();
     }
 
