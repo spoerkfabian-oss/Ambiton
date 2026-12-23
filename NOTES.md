@@ -53,7 +53,7 @@
 
 ## Known limits
 
-- Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by about 7 %.
+- Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by up to 14 %.
 - Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
 - The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
