@@ -16,7 +16,7 @@ Every change on `main` is published under [Releases](https://github.com/spoerkfa
 
 ## Build from source
 
-Install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also run `sudo apt install libasound2-dev pkg-config`.
+Install Rust with [rustup](https://rustup.rs). It fetches the pinned version by itself. On Linux, also run `sudo apt install libasound2-dev pkg-config`.
 
 ```
 cargo run --release

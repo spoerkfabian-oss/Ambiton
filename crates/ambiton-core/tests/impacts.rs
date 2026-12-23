@@ -132,7 +132,9 @@ fn glass_stays_as_approved() {
     let frames = render(&glass, SR);
     // Loudness of consecutive 25 ms windows, times 10000.
     let loudness: Vec<f32> = frames
-        .chunks_exact(1_200)
+        .as_chunks::<1_200>()
+        .0
+        .iter()
         .take(GLASS.len())
         .map(|w| (w.iter().map(|[l, _]| l * l).sum::<f32>() / 1_200.0).sqrt() * 1.0e4)
         .collect();
