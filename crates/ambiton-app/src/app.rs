@@ -225,14 +225,9 @@ impl App {
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 70.0;
                 ui.spacing_mut().interact_size.y = 34.0;
-                let mut percent = self.patch.get(param) * 100.0;
-                let slider = Slider::new(&mut percent, 0.0..=100.0)
-                    .fixed_decimals(0)
-                    .suffix("%")
-                    .trailing_fill(true);
-                let response = ui.add(slider);
-                if response.changed() {
-                    self.patch.set(param, percent / 100.0);
+                let (response, moved) = macro_slider(ui, self.patch.get(param));
+                if let Some(value) = moved {
+                    self.patch.set(param, value);
                     changed = true;
                     committed |= !response.dragged();
                 }
@@ -348,4 +343,46 @@ fn take_fresh_r(input: &mut egui::InputState) -> bool {
 pub fn clock_seed() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     now.map_or(1, |time| time.as_nanos() as u64)
+}
+
+/// A slider for a value in 0..1, shown in percent. Returns the new value only if
+/// the user changed it.
+fn macro_slider(ui: &mut egui::Ui, value: f32) -> (egui::Response, Option<f32>) {
+    // The slider rounds to whole percent and calls that a change. Dividing and
+    // multiplying by 100 is not exact, so some values would change forever, and
+    // each change plays the sound again.
+    let shown = (value * 100.0).round();
+    let mut percent = shown;
+    let slider = Slider::new(&mut percent, 0.0..=100.0)
+        .fixed_decimals(0)
+        .suffix("%")
+        .trailing_fill(true);
+    let response = ui.add(slider);
+    let moved = (percent != shown).then_some(percent / 100.0);
+    (response, moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_untouched_slider_never_reports_a_change() {
+        let ctx = egui::Context::default();
+        let mut restless = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for i in 0..=1_000 {
+                let mut value = i as f32 / 1_000.0;
+                for _ in 0..3 {
+                    let (_, moved) = macro_slider(ui, value);
+                    if let Some(new) = moved {
+                        restless.push((i, new));
+                        value = new;
+                    }
+                }
+            }
+        });
+        output.textures_delta.clear();
+        assert!(restless.is_empty(), "{} {restless:?}", restless.len());
+    }
 }
