@@ -1,0 +1,18 @@
+[package]
+name = "ambiton-core"
+description = "Allocation-free procedural SFX engine. No I/O, no UI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+realfft = "3.5"
+rtrb = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,47 @@
+[package]
+name = "ambiton"
+description = "Desktop UI and audio output for the Ambiton SFX synthesizer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ambiton-core = { path = "../ambiton-core" }
+anyhow = "1"
+assert_no_alloc = "1.1"
+cpal = "0.18"
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
+hound = "3.5"
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ureq = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true
+
+# Windows installer: `cargo packager --release` in this folder, see release.yml.
+[package.metadata.packager]
+product-name = "Ambiton"
+identifier = "io.github.spoerkfabian-oss.ambiton"
+publisher = "Ambiton"
+description = "Procedural sound-design and foley synthesizer"
+category = "Music"
+icons = ["assets/icon.ico", "assets/icon-256.png"]
+formats = ["nsis"]
+before-packaging-command = "cargo build --release --locked -p ambiton"
+binaries-dir = "../../target/release"
+out-dir = "../../target/packages"
+binaries = [{ path = "ambiton", main = true }]
+resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE"]
+
+[package.metadata.packager.nsis]
+installer-icon = "assets/icon.ico"

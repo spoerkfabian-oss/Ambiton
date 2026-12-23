@@ -1,0 +1,5 @@
+# Pinned, so that a new Rust release cannot turn CI red or change a build by itself.
+# Raise it in a commit of its own.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

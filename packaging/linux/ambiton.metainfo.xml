@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.spoerkfabian_oss.Ambiton</id>
+  <name>Ambiton</name>
+  <summary>Create game and film sound effects without samples</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <description>
+    <p>
+      Ambiton is a sound-design and foley synthesizer. Pick a kind of sound, shape it
+      with a few big sliders and hear the result at once. Everything is synthesized.
+    </p>
+  </description>
+  <launchable type="desktop-id">ambiton.desktop</launchable>
+  <url type="homepage">https://github.com/spoerkfabian-oss/Ambiton</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <provides>
+    <binary>ambiton</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

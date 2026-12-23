@@ -1,3 +1,52 @@
 # Ambiton
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
+
+**Status:** Footsteps / Impacts, Whooshes, UI sounds and Sci-Fi / Lasers work, with randomize, WAV and batch export, and presets. Wind and engines follow, see [ROADMAP.md](ROADMAP.md).
+
+## Install
+
+Every change on `main` is published under [Releases](https://github.com/spoerkfabian-oss/Ambiton/releases):
+
+- **Windows:** `Ambiton-setup.exe`, or `Ambiton-portable.zip` to run without installing.
+- **Zorin, Ubuntu, Mint, Debian:** `sudo apt install ./Ambiton-linux-amd64.deb`
+- **Fedora:** `sudo dnf install ./Ambiton-linux-x86_64.rpm`
+- **Other Linux:** unpack `Ambiton-linux-x86_64.tar.gz` and start `Ambiton/ambiton`. This copy does not update itself.
+
+The setup and the Linux packages add Ambiton to the start menu.
+
+**Updates:** installed copies ask GitHub for a newer build at every start. "Download update" fetches and verifies it, "Restart and update" installs it and starts Ambiton again. Linux asks for your password. "Check for updates" in the status bar does the same on demand. Copies you build yourself never check on their own.
+
+## Build from source
+
+Install Rust with [rustup](https://rustup.rs). It fetches the pinned version by itself. On Linux, also run `sudo apt install libasound2-dev pkg-config`.
+
+```
+cargo run --release
+```
+
+## Use
+
+- Pick a sound, move the sliders. **Space** plays it.
+- **Randomize** (R) gives a new sound of the same kind, **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) go back and forth.
+- **Wind / Ambience** plays until you press Space again, and follows the sliders while it plays. It is exported as a seamless loop.
+- **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
+- **Presets** are small JSON files you can share.
+
+### Install your own build
+
+On Zorin, Ubuntu, Mint and Debian, this puts it into the start menu:
+
+```
+cargo build --release
+scripts/make-linux-packages.sh 0
+sudo apt install ./target/packages/Ambiton-linux-amd64.deb
+```
+
+## License
+
+Ambiton is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+Sounds you make with Ambiton are yours. Use them however you like, including commercially, with no credit required.
+
+Contributions you submit for inclusion are licensed the same way, without additional terms.

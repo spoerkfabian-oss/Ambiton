@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ambiton
+GenericName=Sound effect synthesizer
+Comment=Create game and film sound effects without samples
+Exec=ambiton
+Icon=ambiton
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=SFX;foley;sound;synth;
+StartupWMClass=ambiton

@@ -1,0 +1,46 @@
+# Notes
+
+## Decisions
+
+- 2026-12-22 **Weight is filtered noise, not a falling sine.** The owner heard the first Footstep and Stone as kick drum and retro game punch, and that sine was the cause.
+- 2026-12-22 **Solid materials get 14 to 32 inharmonic modes.** With 12 modes and a dominant lowest one, Wood sounded like hollow plastic and Metal like a cowbell.
+- 2026-12-22 **Glass is frozen**, and since 2026-12-23 Metal too. The owner approved both by ear.
+- 2026-12-22 **A new hit waits until the old one has faded (8 ms).** Overlapping hits exceeded full scale and crackled when a slider changed. 8 ms is too short to notice as delay.
+- 2026-12-22 **Self-update works like Musiton's** (owner request): every push to `main` is an update.
+- 2026-12-22 **CI uses `actions/checkout` v7.** This repository has SHA-256 commit ids, which v5 and older cannot check out.
+- 2026-12-23 **Presets store sounds by name and carry a version.** Files from a newer version are refused with a hint to update. Reordering variants is safe, renaming one breaks old presets.
+- 2026-12-23 **Exports never replace files.** They use the next free number instead.
+- 2026-12-23 **Footstep and Stone got their own models** after tuning failed three times. Research (abstracts and search summaries, not full papers) agrees on the causes:
+  - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
+  - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
+  - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **All one-shot sounds are approved** (Impacts, Whooshes, UI, Sci-Fi). Do not change how they sound without asking the owner.
+- 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
+- 2026-12-23 **Stone no longer rings.** The owner heard wood twice. Colliding stones radiate mostly as rigid bodies, at about 4 kHz for 19 mm and 1 kHz for 75 mm spheres (Jonys 1976, as cited in https://hess.copernicus.org/articles/22/767/2018/, read as a search summary). That compact stones ring only above hearing is our own estimate. From prototypes the owner chose the flint, a little lower (Stone), and the soft one with chips (Rubble).
+- 2026-12-23 **Whooshes after the first listening test.** Swipe and Heavy are approved, do not change them. Sword sounded like a stick, so it lost its low bands and gained singing steel. Fly-by was too gritty: narrow noise bands flutter by themselves, so they are wide now.
+- 2026-12-23 **Footstep approved at Grit 0.2.** That sound is now the default: the slider is bent so that 0.4 gives it.
+- 2026-12-23 **First listening test of the new models.** Footstep: Grit 0.4 was best, but the "dudu" at the start had to go, apart from that it sounded like walking on gravel or snow. The floor resonances are gone and the heel is a faint burst of noise; the friction noise is unchanged at the default Intensity, soft steps are a little louder. Stone: the largest size tested (0.75) was best, but sounded like dragging wood over stone. Its size is now the middle of the slider, there are two clearly weaker re-contacts instead of three bounces, chips fall only above Grit 0.6 and one by one, resonances below 1.5 kHz are weaker and shorter, and the echoes are half as loud. Grit also roughens the contact.
+- 2026-12-23 **Footstep and Stone include quiet early echoes** (4 to 30 ms), because dry synthetic hits sound artificial. There is no switch for them yet.
+- 2026-12-23 **Noise is scaled to match its level at 48 kHz.** Metal and Glass are unchanged there, but their noise differs slightly from before on devices with other rates.
+- 2026-12-23 **Licensed MIT OR Apache-2.0** (owner decision): the same as Musiton, so code can move between the two.
+- 2026-12-23 **A whoosh is noise in bands that follow one speed curve.** Vortex tones rise in proportion to the speed and get louder much faster (Strouhal rule), a sword has several tone sources along the blade, and the fly-by computes distance and Doppler shift from a straight path. Based on search summaries of the aeroacoustic models by Selfridge, Moffat and Reiss (https://pearl.plymouth.ac.uk/handle/10026.1/16546, https://napier-repository.worktribe.com/output/3025510/sound-synthesis-of-objects-swinging-through-air-using-physical-models); band frequencies and levels are our own.
+- 2026-12-23 **UI pitches are C major pentatonic in 12-TET.** Size shifts by scale notes too, so no slider goes out of tune, and seeds only change the colour. Lengths stay within 30 to 400 ms. Short, gentle error sounds follow https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-sound and https://m2.material.io/design/sound/applying-sound-to-ui.html (search summaries).
+- 2026-12-23 **Sci-Fi uses sine FM with limited depth and polyBLEP pulses and saws** (https://mac.kaist.ac.kr/pubs/ValimakiPeknenNam-jasa2012.pdf, search summary). Oversampling was not needed for this.
+
+## Open issues
+
+- Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
+
+- Early echoes should become switchable for games that add their own room.
+- Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
+- On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
+- File dialogs are untested on real Windows and Linux desktops.
+- Choosing another output device and buffer size is untested on real hardware.
+- Losing and reconnecting the audio device is untested on real hardware.
+
+## Known limits
+
+- The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
+- The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
+- polyBLEP reduces aliasing but does not remove it; the highest Charge pitches keep a little.
+- If the output device disappears, cpal itself may free its error value on the audio thread. Playback has already ended by then.
