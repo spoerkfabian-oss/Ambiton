@@ -2,7 +2,7 @@
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
 
-**Status:** Footsteps / Impacts, Whooshes, UI sounds, Sci-Fi / Lasers, Wind and Engines / Rumbles work, with randomize, WAV and batch export, and presets. What is next: [ROADMAP.md](ROADMAP.md).
+**Status:** Footsteps / Impacts, Whooshes, UI sounds, Sci-Fi / Lasers, Wind and Engines / Rumbles work, with randomize, WAV, batch and Ungine Sound Cue export, and presets. What is next: [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -31,7 +31,8 @@ cargo run --release
 - **Randomize** (R) gives a new sound of the same kind, **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) go back and forth.
 - **Wind / Ambience** and **Engines / Rumbles** play until you press Space again, and follow the sliders while they play. They are exported as seamless loops.
 - For engines, Pitch is the speed, Intensity the load, Size the size of the engine and Motion how unevenly it runs. For Rumble, Motion sets the swells.
-- **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
+- **Export** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
+- **Export as Ungine Sound Cue** writes the variations and a `.ucue` file into the `Content` folder of an Ungine project. The game then plays another variation each time, with slightly different volume and pitch. Drag the cue into the level like any sound.
 - **Presets** are small JSON files you can share.
 
 ### Install your own build

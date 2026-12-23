@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod audio_window;
+mod cue_controls;
 mod dialogs;
 mod drawing;
 mod export;
@@ -11,6 +12,7 @@ mod history;
 mod presets;
 mod preview;
 mod settings;
+mod ungine;
 mod update;
 
 /// Debug builds abort if the audio callback touches the heap.

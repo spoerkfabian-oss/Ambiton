@@ -44,9 +44,25 @@
 - 2026-12-23 **Superbike is modelled on a BMW S 1000 RR** (owner request): even firing, crankshaft with 180 degrees, up to 14,200 turns, four into two into one, and a flap in the exhaust that opens with the speed (https://www.press.bmwgroup.com, https://en.wikipedia.org/wiki/BMW_S1000RR, read as search summaries). Lengths and levels are our own estimates.
 - 2026-12-23 **V8 revs to about 7,000 turns** (owner request). Its default speed rises only a little, because the burble that the owner liked blurs into a hum at higher speeds.
 - 2026-12-23 **Gusts of Wind are slower and swell by a factor.** The old speed ran into a hard floor in every lull, which sounded chopped.
+- 2026-12-23 **Ungine Sound Cues follow the engine's own code** (`engine/src/Audio/SoundCue.cpp`, `docs/audio.md`, commit `cd14685` of Ungine). The owner wanted an adjustable JSON template only if the format was unknown, so there is none. If Ungine changes the format, change `cue.rs` and its test.
+
+  | Field | What Ambiton writes |
+  | --- | --- |
+  | `version` | 1 |
+  | `variants[].sound` | File name next to the cue. Ungine reads paths from the folder of the cue, not from the project, so `Content/...` would not be found. |
+  | `variants[].weight` | 1.5 for the original sound, 1 for the others |
+  | `variants[].volume`, `.pitch` | 1 |
+  | `volumeMin` to `volumeMax`, `pitchMin` to `pitchMax` | Impacts and Whooshes 0.85 to 1 and 0.94 to 1.06, Sci-Fi 0.9 to 1 and 0.97 to 1.03, UI 0.95 to 1 and 0.995 to 1.005, loops always 1. Our own estimates. |
+  | `noRepeat` | true |
+  | `priority` | 64, 128 or 192. 128 is Ungine's default. |
+  | `maxInstances` | 0 to 32, 0 for any number. Always 0 for loops, because one that is cut off does not come back. |
+  | `limitMode` | `steal` |
+
+- 2026-12-23 **A cue is written completely or not at all.** It comes last and lists only files that exist. After Cancel or an error, the sounds of this export are removed. An existing cue is never replaced. UI variations keep Pitch and Size, or they would land on other notes.
 
 ## Open issues
 
+- Nobody has opened an exported cue in Ungine yet. Try 16 and 24 bit, and judge the pitch and volume ranges by ear.
 - The faster V8 and the smoother Wind need the owner's next listening test.
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.

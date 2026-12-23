@@ -190,7 +190,7 @@ impl App {
     fn file_buttons(&mut self, ui: &mut egui::Ui) {
         let size = Vec2::new(ui.available_width(), 32.0);
         let button = |text: &str| Button::new(RichText::new(text).size(15.0)).min_size(size);
-        if ui.add(button("Export WAV…")).clicked() {
+        if ui.add(button("Export…")).clicked() {
             self.export.open();
         }
         ui.add_enabled_ui(!self.presets.is_busy(), |ui| {
