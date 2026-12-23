@@ -2,6 +2,11 @@
 
 mod app;
 mod audio;
+mod dialogs;
+mod drawing;
+mod export;
+mod export_window;
+mod presets;
 mod preview;
 mod update;
 

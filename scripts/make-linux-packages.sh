@@ -46,7 +46,7 @@ Section: sound
 Priority: optional
 Homepage: https://github.com/spoerkfabian-oss/Ambiton
 Depends: libc6 (>= 2.35), libasound2t64 | libasound2, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1
-Recommends: pipewire-alsa | pulseaudio, pkexec | policykit-1
+Recommends: xdg-desktop-portal | zenity, libdbus-1-3 | zenity, pipewire-alsa | pulseaudio, pkexec | policykit-1
 Description: Procedural sound-design and foley synthesizer
  Creates game and film sound effects without samples.
 CONTROL
@@ -78,7 +78,7 @@ URL:            https://github.com/spoerkfabian-oss/Ambiton
 BuildArch:      x86_64
 AutoReqProv:    no
 Requires:       glibc >= 2.35, alsa-lib, libxkbcommon, libxkbcommon-x11, libX11, libX11-xcb, libXcursor, libXi, libXrandr, libwayland-client, libwayland-cursor, libwayland-egl, libglvnd-egl, libglvnd-glx
-Recommends:     pipewire-alsa, /usr/bin/pkexec
+Recommends:     xdg-desktop-portal, dbus-libs, pipewire-alsa, /usr/bin/pkexec
 
 %description
 Creates game and film sound effects without samples.

@@ -2,7 +2,7 @@
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
 
-**Status:** Phase 1. The Footsteps / Impacts generator works. Other categories, randomize, WAV export and presets follow, see [ROADMAP.md](ROADMAP.md).
+**Status:** randomize, WAV and batch export, and presets work. More kinds of sounds are being added, see [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -25,7 +25,12 @@ Install Rust with [rustup](https://rustup.rs). It fetches the pinned version by 
 cargo run --release
 ```
 
-Pick a material, move the sliders, press Space to play.
+## Use
+
+- Pick a sound, move the sliders. **Space** plays it.
+- **Randomize** (R) gives a new sound of the same kind, **Undo** brings the old one back.
+- **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
+- **Presets** are small JSON files you can share.
 
 ### Install your own build
 

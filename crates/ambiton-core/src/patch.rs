@@ -100,6 +100,15 @@ impl Default for Patch {
 }
 
 impl Patch {
+    /// Name of the chosen variant, or an empty text if there is none.
+    pub fn variant_name(&self) -> &'static str {
+        let variants = self.category.variants();
+        variants
+            .get(usize::from(self.variant))
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// The parameter, forced into `0.0..=1.0`. NaN reads as 0.5.
     pub fn get(&self, param: Param) -> f32 {
         let v = self.params[param as usize];

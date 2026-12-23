@@ -1,22 +1,34 @@
 use crate::audio::Audio;
+use crate::drawing;
+use crate::export_window::ExportWindow;
+use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
 use crate::update::Updater;
+use ambiton_core::dsp::Rng;
 use ambiton_core::patch::{Category, Param, Patch};
-use eframe::egui::{
-    self, Align2, Button, CentralPanel, Color32, FontId, Key, Panel, Pos2, Rect, RichText, Sense,
-    Slider, Stroke, Vec2,
-};
+use ambiton_core::variation::randomize;
+use eframe::egui::{self, Button, CentralPanel, Color32, Key, Panel, RichText, Slider, Vec2};
 
-const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
-const MUTED: Color32 = Color32::from_gray(150);
+pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
+pub const MUTED: Color32 = Color32::from_gray(150);
+
+/// Sounds that can be brought back with Undo.
+const HISTORY: usize = 100;
 
 pub struct App {
     patch: Patch,
+    /// Earlier sounds, newest last.
+    history: Vec<Patch>,
+    /// The sound before the edit in progress, such as a slider being dragged.
+    before_edit: Option<Patch>,
+    rng: Rng,
     volume: f32,
     auto_play: bool,
     audio: Result<Audio, String>,
     worker: PreviewWorker,
     preview: Preview,
+    presets: Presets,
+    export: ExportWindow,
     updater: Updater,
 }
 
@@ -35,11 +47,16 @@ impl App {
         updater.check_at_start();
         Self {
             patch,
+            history: Vec::new(),
+            before_edit: None,
+            rng: Rng::new(clock_seed()),
             volume,
             auto_play: true,
             audio: Audio::open(volume),
             worker,
             preview: Preview::default(),
+            presets: Presets::default(),
+            export: ExportWindow::default(),
             updater,
         }
     }
@@ -48,6 +65,38 @@ impl App {
         if let Ok(audio) = &mut self.audio {
             audio.controller.play(self.patch);
         }
+    }
+
+    /// Makes Undo able to bring `patch` back.
+    fn remember(&mut self, patch: Patch) {
+        if self.history.len() == HISTORY {
+            self.history.remove(0);
+        }
+        self.history.push(patch);
+    }
+
+    fn replace_patch(&mut self, patch: Patch) {
+        self.remember(self.patch);
+        self.show_patch(patch);
+    }
+
+    fn undo(&mut self) {
+        if let Some(patch) = self.history.pop() {
+            self.show_patch(patch);
+        }
+    }
+
+    fn show_patch(&mut self, patch: Patch) {
+        self.patch = patch;
+        self.worker.request(patch);
+        if self.auto_play {
+            self.play();
+        }
+    }
+
+    fn randomize(&mut self) {
+        let patch = randomize(&self.patch, &mut self.rng);
+        self.replace_patch(patch);
     }
 
     fn stop(&mut self) {
@@ -68,12 +117,35 @@ impl App {
                 .add_enabled(category.is_available(), button)
                 .on_disabled_hover_text("Coming in a later phase");
             if response.clicked() && !selected {
+                self.remember(self.patch);
                 self.patch = Patch {
                     category,
                     ..Patch::default()
                 };
                 self.worker.request(self.patch);
             }
+        }
+        ui.add_space(12.0);
+        ui.separator();
+        self.file_buttons(ui);
+    }
+
+    fn file_buttons(&mut self, ui: &mut egui::Ui) {
+        let size = Vec2::new(ui.available_width(), 32.0);
+        let button = |text: &str| Button::new(RichText::new(text).size(15.0)).min_size(size);
+        if ui.add(button("Export WAV…")).clicked() {
+            self.export.open();
+        }
+        ui.add_enabled_ui(!self.presets.is_busy(), |ui| {
+            if ui.add(button("Save preset…")).clicked() {
+                self.presets.save(self.patch);
+            }
+            if ui.add(button("Load preset…")).clicked() {
+                self.presets.load();
+            }
+        });
+        if !self.presets.message.is_empty() {
+            ui.colored_label(MUTED, &self.presets.message);
         }
     }
 
@@ -118,6 +190,7 @@ impl App {
     }
 
     fn editor(&mut self, ui: &mut egui::Ui) {
+        let before = self.patch;
         let mut changed = false;
         // Set when an edit is complete, so a drag triggers one sound, not many.
         let mut committed = false;
@@ -130,13 +203,18 @@ impl App {
                     .min_size(Vec2::new(84.0, 32.0));
                 if ui.add(button).clicked() {
                     self.patch.variant = i as u8;
-                    changed = true;
+                    changed = !selected;
                     committed = true;
                 }
             }
         });
         ui.add_space(4.0);
-        draw_waveform(ui, &self.preview);
+        ui.horizontal(|ui| {
+            let height = 170.0;
+            let width = ui.available_width() - ui.spacing().item_spacing.x;
+            drawing::waveform(ui, Vec2::new(width * 0.6, height), &self.preview);
+            drawing::spectrum(ui, Vec2::new(width * 0.4, height), &self.preview);
+        });
         ui.add_space(8.0);
 
         for param in Param::ALL {
@@ -164,27 +242,42 @@ impl App {
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let play = Button::new(
-                RichText::new("Play")
-                    .size(20.0)
-                    .strong()
-                    .color(Color32::BLACK),
-            )
-            .fill(ACCENT)
-            .min_size(Vec2::new(150.0, 48.0));
+            let big = |text: &str| {
+                let text = RichText::new(text).size(20.0).strong();
+                Button::new(text.color(Color32::BLACK))
+                    .fill(ACCENT)
+                    .min_size(Vec2::new(140.0, 48.0))
+            };
+            let plain = |text: &str| {
+                Button::new(RichText::new(text).size(18.0)).min_size(Vec2::new(80.0, 48.0))
+            };
+            let play = big("Play");
             if ui.add(play).on_hover_text("Space").clicked() {
                 self.play();
             }
-            let stop =
-                Button::new(RichText::new("Stop").size(18.0)).min_size(Vec2::new(90.0, 48.0));
-            if ui.add(stop).clicked() {
+            if ui.add(plain("Stop")).clicked() {
                 self.stop();
+            }
+            let tip = "A new sound of this kind (R)";
+            if ui.add(big("Randomize")).on_hover_text(tip).clicked() {
+                self.randomize();
+            }
+            let undo = ui.add_enabled(!self.history.is_empty(), plain("Undo"));
+            if undo
+                .on_hover_text("Back to the sound before the last change")
+                .clicked()
+            {
+                self.undo();
             }
             ui.checkbox(&mut self.auto_play, "Play on change");
         });
 
         if changed {
+            self.before_edit.get_or_insert(before);
             self.worker.request(self.patch);
+        }
+        if committed && let Some(patch) = self.before_edit.take() {
+            self.remember(patch);
         }
         if committed && self.auto_play {
             self.play();
@@ -200,11 +293,20 @@ impl eframe::App for App {
         if self.audio.as_ref().is_ok_and(Audio::is_lost) {
             self.audio = Err("Output device disconnected".into());
         }
+        if let Some(patch) = self.presets.poll() {
+            self.replace_patch(patch);
+        }
+        if self.presets.is_busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         // Works while a slider or button has focus, but not while typing a value.
-        if !ctx.text_edit_focused()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space))
-        {
-            self.play();
+        if !ctx.text_edit_focused() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
+                self.play();
+            }
+            if ctx.input_mut(take_fresh_r) {
+                self.randomize();
+            }
         }
         // Notices a lost device even while the user is idle.
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
@@ -217,39 +319,33 @@ impl eframe::App for App {
             .exact_size(210.0)
             .show(ui, |ui| self.categories(ui));
         CentralPanel::default().show(ui, |ui| self.editor(ui));
+        self.export.show(ui.ctx(), &self.patch);
         self.updater.show(ui.ctx());
     }
 }
 
-fn draw_waveform(ui: &mut egui::Ui, preview: &Preview) {
-    let size = Vec2::new(ui.available_width(), 170.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, Color32::from_gray(16));
-    let mid = rect.center().y;
-    painter.hline(
-        rect.x_range(),
-        mid,
-        Stroke::new(1.0, Color32::from_gray(50)),
-    );
+/// Takes R from the input, without the repeats of a held key: they would flush
+/// the undo history.
+fn take_fresh_r(input: &mut egui::InputState) -> bool {
+    let mut fresh = false;
+    input.events.retain(|event| match event {
+        egui::Event::Key {
+            key: Key::R,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } if modifiers.is_none() => {
+            fresh |= !repeat;
+            false
+        }
+        _ => true,
+    });
+    fresh
+}
 
-    let width = rect.width() / preview.columns.len().max(1) as f32;
-    let half = rect.height() * 0.48;
-    for (i, &(lo, hi)) in preview.columns.iter().enumerate() {
-        let x = rect.left() + i as f32 * width;
-        // At least one pixel tall, so quiet passages stay visible.
-        let top = mid - hi * half - 0.5;
-        let bottom = mid - lo * half + 0.5;
-        let bar = Rect::from_min_max(Pos2::new(x, top), Pos2::new(x + width, bottom));
-        painter.rect_filled(bar, 0.0, ACCENT);
-    }
-
-    let peak_db = 20.0 * preview.peak.max(1.0e-5).log10();
-    painter.text(
-        rect.right_top() + Vec2::new(-8.0, 6.0),
-        Align2::RIGHT_TOP,
-        format!("{:.2} s   peak {peak_db:.1} dBFS", preview.seconds),
-        FontId::proportional(13.0),
-        MUTED,
-    );
+/// Differs from call to call, so chance does not repeat itself.
+pub fn clock_seed() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(1, |time| time.as_nanos() as u64)
 }

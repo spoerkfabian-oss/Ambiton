@@ -1,0 +1,291 @@
+//! Writes sounds as WAV files on a worker thread. Existing files are never
+//! overwritten.
+
+use ambiton_core::patch::Patch;
+use ambiton_core::render::render;
+use anyhow::{Context, anyhow, bail};
+use std::fs::File;
+use std::io::{BufWriter, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::thread::JoinHandle;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Depth {
+    Bits16,
+    Bits24,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Format {
+    pub sample_rate: u32,
+    pub depth: Depth,
+    pub stereo: bool,
+}
+
+#[derive(Default)]
+struct Progress {
+    done: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+pub struct Export {
+    progress: Arc<Progress>,
+    total: usize,
+    result: Receiver<anyhow::Result<usize>>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Export {
+    /// Writes each patch to `folder` as `<name>_<number>.wav`.
+    pub fn start(patches: Vec<Patch>, folder: PathBuf, name: String, format: Format) -> Self {
+        let progress = Arc::new(Progress::default());
+        let shared = Arc::clone(&progress);
+        let total = patches.len();
+        let (tx, result) = channel();
+        let worker = std::thread::spawn(move || {
+            // Fails only if the export was dropped, and then nobody is waiting.
+            let _ = tx.send(write_all(&patches, &folder, &name, format, &shared));
+        });
+        Self {
+            progress,
+            total,
+            result,
+            worker: Some(worker),
+        }
+    }
+
+    /// Stops after the file that is being written. Finished files stay.
+    pub fn cancel(&self) {
+        self.progress.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Files written so far, and files in total.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.progress.done.load(Ordering::Relaxed), self.total)
+    }
+
+    /// The number of files written, once the export has ended. Reports it once.
+    pub fn result(&self) -> Option<anyhow::Result<usize>> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(anyhow!("internal error"))),
+        }
+    }
+}
+
+/// Closing the app must not cut a file in half, so this waits for the current one.
+impl Drop for Export {
+    fn drop(&mut self) {
+        self.cancel();
+        if let Some(worker) = self.worker.take() {
+            // A crashed worker has nothing left to finish.
+            let _ = worker.join();
+        }
+    }
+}
+
+/// A file name that works on every system: `UI Click` becomes `ui_click`.
+pub fn file_name(text: &str) -> String {
+    let name: String = text
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect();
+    let name = name.trim_matches('_');
+    if name.is_empty() { "sound" } else { name }.to_owned()
+}
+
+fn write_all(
+    patches: &[Patch],
+    folder: &Path,
+    name: &str,
+    format: Format,
+    progress: &Progress,
+) -> anyhow::Result<usize> {
+    let mut number = 1;
+    for (done, patch) in patches.iter().enumerate() {
+        if progress.cancel.load(Ordering::Relaxed) {
+            return Ok(done);
+        }
+        let frames = render(patch, format.sample_rate as f32);
+        let (file, path) = create_next(folder, name, &mut number)?;
+        if let Err(e) = write_wav(file, &frames, format) {
+            // Do not leave half a sound behind.
+            let _ = std::fs::remove_file(&path);
+            return Err(e).with_context(|| format!("could not write {}", path.display()));
+        }
+        progress.done.store(done + 1, Ordering::Relaxed);
+    }
+    Ok(patches.len())
+}
+
+/// Creates the file with the next free number, starting at `number`.
+fn create_next(folder: &Path, name: &str, number: &mut u32) -> anyhow::Result<(File, PathBuf)> {
+    while *number < 100_000 {
+        let path = folder.join(format!("{name}_{number:03}.wav"));
+        *number += 1;
+        match File::create_new(&path) {
+            Ok(file) => return Ok((file, path)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(e).with_context(|| format!("could not create {}", path.display()));
+            }
+        }
+    }
+    bail!("the folder already holds too many files called {name}")
+}
+
+fn write_wav(file: File, frames: &[[f32; 2]], format: Format) -> anyhow::Result<()> {
+    let bits = match format.depth {
+        Depth::Bits16 => 16,
+        Depth::Bits24 => 24,
+    };
+    let spec = hound::WavSpec {
+        channels: if format.stereo { 2 } else { 1 },
+        sample_rate: format.sample_rate,
+        bits_per_sample: bits,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let full_scale = ((1_u32 << (bits - 1)) - 1) as f32;
+    let quantize = |v: f32| (v.clamp(-1.0, 1.0) * full_scale).round() as i32;
+    let mut writer = hound::WavWriter::new(BufWriter::new(file), spec)?;
+    for &[left, right] in frames {
+        if format.stereo {
+            writer.write_sample(quantize(left))?;
+            writer.write_sample(quantize(right))?;
+        } else {
+            writer.write_sample(quantize(0.5 * (left + right)))?;
+        }
+    }
+    writer.finalize()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ambiton_core::variation::batch;
+    use std::time::Duration;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ambiton-export-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const FORMAT: Format = Format {
+        sample_rate: 48_000,
+        depth: Depth::Bits24,
+        stereo: true,
+    };
+
+    fn run(patches: &[Patch], folder: &Path, format: Format) -> anyhow::Result<usize> {
+        write_all(patches, folder, "step", format, &Progress::default())
+    }
+
+    #[test]
+    fn files_hold_exactly_the_rendered_sound() {
+        let folder = temp("content");
+        let patch = Patch::default();
+        for (depth, stereo) in [
+            (Depth::Bits16, true),
+            (Depth::Bits24, true),
+            (Depth::Bits16, false),
+            (Depth::Bits24, false),
+        ] {
+            let format = Format {
+                sample_rate: 44_100,
+                depth,
+                stereo,
+            };
+            let _ = std::fs::remove_file(folder.join("step_001.wav"));
+            assert_eq!(run(&[patch], &folder, format).unwrap(), 1);
+
+            let mut wav = hound::WavReader::open(folder.join("step_001.wav")).unwrap();
+            let bits = if depth == Depth::Bits16 { 16 } else { 24 };
+            assert_eq!(wav.spec().bits_per_sample, bits);
+            assert_eq!(wav.spec().sample_rate, 44_100);
+            assert_eq!(wav.spec().channels, if stereo { 2 } else { 1 });
+            let scale = ((1 << (bits - 1)) - 1) as f32;
+            let got: Vec<f32> = wav
+                .samples::<i32>()
+                .map(|s| s.unwrap() as f32 / scale)
+                .collect();
+            let frames = render(&patch, 44_100.0);
+            let expected: Vec<f32> = if stereo {
+                frames.into_iter().flatten().collect()
+            } else {
+                frames.iter().map(|[l, r]| 0.5 * (l + r)).collect()
+            };
+            assert_eq!(got.len(), expected.len());
+            assert!(
+                got.iter()
+                    .zip(&expected)
+                    .all(|(a, b)| (a - b).abs() <= 0.51 / scale + 1.0e-6)
+            );
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn existing_files_are_never_overwritten() {
+        let folder = temp("overwrite");
+        std::fs::write(folder.join("step_002.wav"), "mine").unwrap();
+        assert_eq!(
+            run(&batch(&Patch::default(), 0.5, 3, 1), &folder, FORMAT).unwrap(),
+            3
+        );
+        assert_eq!(std::fs::read(folder.join("step_002.wav")).unwrap(), b"mine");
+        for number in [1, 3, 4] {
+            assert!(folder.join(format!("step_00{number}.wav")).exists());
+        }
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 4);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_missing_folder_is_an_error_and_cancel_stops() {
+        let folder = temp("cancel");
+        let error = run(&[Patch::default()], &folder.join("gone"), FORMAT).unwrap_err();
+        assert!(format!("{error:#}").contains("step_001.wav"));
+        let progress = Progress::default();
+        progress.cancel.store(true, Ordering::Relaxed);
+        let written = write_all(&[Patch::default()], &folder, "step", FORMAT, &progress);
+        assert_eq!(written.unwrap(), 0);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn dropping_a_running_export_leaves_only_whole_files() {
+        let folder = temp("drop");
+        let patches = batch(&Patch::default(), 0.5, 500, 1);
+        let export = Export::start(patches, folder.clone(), "step".into(), FORMAT);
+        while export.progress().0 == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(export);
+        let files: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+        assert!((1..500).contains(&files.len()), "{}", files.len());
+        for file in files {
+            let wav = hound::WavReader::open(file.unwrap().path()).unwrap();
+            assert!(wav.duration() > 0);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn names_are_safe_on_every_system() {
+        assert_eq!(file_name("Footstep"), "footstep");
+        assert_eq!(file_name("Fly-by / A:B"), "fly_by___a_b");
+        assert_eq!(file_name("..."), "sound");
+    }
+}

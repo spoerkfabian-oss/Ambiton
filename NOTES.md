@@ -8,6 +8,8 @@
 - 2026-12-22 **A new hit waits until the old one has faded (8 ms).** Overlapping hits exceeded full scale and crackled when a slider changed. 8 ms is too short to notice as delay.
 - 2026-12-22 **Self-update works like Musiton's** (owner request): every push to `main` is an update.
 - 2026-12-22 **CI uses `actions/checkout` v7.** This repository has SHA-256 commit ids, which v5 and older cannot check out.
+- 2026-12-23 **Presets store sounds by name and carry a version.** Files from a newer version are refused with a hint to update. Reordering variants is safe, renaming one breaks old presets.
+- 2026-12-23 **Exports never replace files.** They use the next free number instead.
 - 2026-12-23 **Footstep and Stone got their own models** after tuning failed three times. Research (abstracts and search summaries, not full papers) agrees on the causes:
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
@@ -19,7 +21,9 @@
 ## Open issues
 
 - Early echoes should become switchable for games that add their own room.
-- Playing the same Footstep repeatedly sounds mechanical, because the seed stays the same until Randomize exists (Phase 2).
+- Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
+- On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
+- File dialogs are untested on real Windows and Linux desktops.
 - The rebuilt materials need the owner's listening test.
 - Losing and reconnecting the audio device is untested on real hardware.
 

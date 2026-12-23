@@ -19,11 +19,11 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 
 ### Phase 2: From sound to file
 
-- [ ] Randomize button that draws from curated ranges per variant
-- [ ] WAV export, 16 and 24 bit, stereo or mono
-- [ ] Batch export of N variations to a folder, with progress, cancel and no silent overwriting
-- [ ] JSON presets with a version field and validation on load
-- [ ] Spectrum preview
+- [x] Randomize button that draws from curated ranges
+- [x] WAV export, 16 and 24 bit, stereo or mono
+- [x] Batch export of N variations to a folder, with progress, cancel and no silent overwriting
+- [x] JSON presets with a version field and validation on load
+- [x] Spectrum preview
 
 ### Phase 3: One-shot generators
 

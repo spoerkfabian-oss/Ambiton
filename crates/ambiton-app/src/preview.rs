@@ -2,15 +2,19 @@
 
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{peak, render, waveform};
+use ambiton_core::spectrum::spectrum;
 use eframe::egui;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 const SAMPLE_RATE: f32 = 48_000.0;
 const COLUMNS: usize = 1_024;
+const BANDS: usize = 160;
 
 #[derive(Default)]
 pub struct Preview {
     pub columns: Vec<(f32, f32)>,
+    /// Level per band in dB, see [`spectrum`].
+    pub bands: Vec<f32>,
     pub seconds: f32,
     pub peak: f32,
 }
@@ -34,6 +38,7 @@ impl PreviewWorker {
                 let frames = render(&patch, SAMPLE_RATE);
                 let preview = Preview {
                     columns: waveform(&frames, COLUMNS),
+                    bands: spectrum(&frames, SAMPLE_RATE, BANDS),
                     seconds: frames.len() as f32 / SAMPLE_RATE,
                     peak: peak(&frames),
                 };

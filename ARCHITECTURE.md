@@ -6,21 +6,23 @@
  │ App: edits a Patch   │ ── Play(Patch) / Stop ───▶ │ Engine: 8 voice slots    │
  │                      │ ── atomic volume ────────▶ │  └ Voice → Generator     │
  └───┬──────────────▲───┘ ◀─ atomic "device lost" ── └──────────────────────────┘
-     │ Patch        │ waveform
+     │ Patch        │ waveform, spectrum
  ┌───▼──────────────┴───┐
  │ Preview worker       │   Offline render of the same Voice code.
  └──────────────────────┘
 ```
 
+Each export runs on its own worker thread, and so does each open file dialog.
+
 | Crate | Role |
 | --- | --- |
 | `ambiton-core` | Patches, generators, engine, offline renderer. No I/O and no UI, so it is tested without a sound card. |
-| `ambiton` (`crates/ambiton-app`) | egui interface, cpal output, preview worker, self-update. |
+| `ambiton` (`crates/ambiton-app`) | egui interface, cpal output, preview worker, export, file dialogs, self-update. |
 
 ## Principles
 
 - **One synthesis path.** Playback, preview and export all run `Voice`. A patch at a given sample rate always gives the same samples.
-- **A `Patch` is plain `Copy` data:** category, variant, five macros in 0..1 and a seed. It crosses the queue without allocation, becomes the preset format, and a variation is a new seed plus small macro offsets.
+- **A `Patch` is plain `Copy` data:** category, variant, five macros in 0..1 and a seed. It crosses the queue without allocation, is stored in presets by name, and a variation is a new seed plus small macro offsets.
 - **Voices are allocated once.** Generators are fixed-size structs behind an enum in a buffer created with the engine, so starting or stealing a voice overwrites a slot and never touches the heap.
 - **Triggering chokes the previous sound.** It fades out within 8 ms and the new one starts after that. Overlapping them would exceed full scale and crackle.
 - **Stereo inside, mono on demand.** The two channels are kept mono-compatible, so mono export for 3D-positioned game audio does not cancel.
@@ -49,8 +51,8 @@ Dependencies point one way, from bottom to top:
 | Layer | Where |
 | --- | --- |
 | Core | `ambiton-core`: `dsp`, `strike` (contacts, resonating bodies, echoes), `generators` |
-| Model | `ambiton-core`: `patch`, `voice`, `engine`, `render` |
-| Services | `ambiton-app`: `audio`, `preview`, `update` |
-| Interface and app | `ambiton-app`: `app`, `main` |
+| Model | `ambiton-core`: `patch`, `voice`, `engine`, `render`, `spectrum`, `variation`, `preset` |
+| Services | `ambiton-app`: `audio`, `preview`, `export`, `dialogs`, `update` |
+| Interface and app | `ambiton-app`: `app`, `drawing`, `export_window`, `presets`, `main` |
 
 `generators` reads its macros from `patch`, which itself depends on nothing.
