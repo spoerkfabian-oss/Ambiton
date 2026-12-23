@@ -2,10 +2,11 @@
 //! enum dispatch keeps every voice inline and heap-free.
 
 use crate::dsp::{flush, lerp};
+use crate::generators::engine_designs::Design;
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
 use crate::generators::laser::Laser;
-use crate::generators::motor::{Design, Motor};
+use crate::generators::motor::Motor;
 use crate::generators::rumble::Rumble;
 use crate::generators::stone::{Kind, Stone};
 use crate::generators::ui::Ui;
