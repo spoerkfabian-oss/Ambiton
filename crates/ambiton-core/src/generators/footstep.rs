@@ -1,26 +1,22 @@
 //! A single footstep on a hard floor.
 //!
 //! A step is not a drum hit. Most of what we hear is the sole rubbing on the
-//! floor while the weight rolls from heel to ball. The heel adds a short, quiet
-//! knock from the floor, and the ball lands as a soft swell, not as a second
-//! hit. This follows the published models that drive friction noise with the
-//! force curve of a walking foot (see `NOTES.md`).
+//! floor while the weight rolls from heel to ball, as in the published models
+//! that drive friction noise with the force curve of a walking foot (see
+//! `NOTES.md`). The heel adds a faint, dull contact made of noise. There are no
+//! floor resonances: in the listening test they were heard as a "dudu".
 
 use crate::dsp::{Rng, Svf, lerp, octaves};
 use crate::patch::{Param, Patch};
-use crate::strike::{Body, Contact, Echoes, LAST_ECHO_SECONDS, db, limit, swell};
+use crate::strike::{Echoes, LAST_ECHO_SECONDS, limit, swell};
 
-/// Resonances of shoe and floor: frequency and level in dB. The low ones are
-/// kept down, because they would turn the step into a kick drum.
-const FLOOR: [(f32, f32); 7] = [
-    (115.0, -9.0),
-    (235.0, -5.0),
-    (420.0, -1.0),
-    (610.0, 0.0),
-    (850.0, -2.0),
-    (1_100.0, -4.0),
-    (1_400.0, -6.0),
-];
+/// How loud the heel contact is next to the friction noise.
+const HEEL_LEVEL: f32 = 0.28;
+/// The friction noise the owner approved starts this far into the random
+/// stream. Changing it gives every seed another texture.
+const DRAWS_BEFORE_PACE: usize = 21;
+/// Keeps the noise of the heel contact apart from the friction noise.
+const HEEL_STREAM: u64 = 0x4845_454C;
 const FADE_OUT_SECONDS: f32 = 0.01;
 
 /// When a phase of the step starts and how long it takes, in samples.
@@ -51,10 +47,12 @@ pub struct Footstep {
     fade_out: f32,
     rng: Rng,
 
-    floor: Body<{ FLOOR.len() }>,
-    heel_contact: Contact,
-    ball_contact: Contact,
-    ball_at: u32,
+    /// Its own stream, so the friction noise does not depend on it.
+    heel_rng: Rng,
+    contact: Phase,
+    /// Lower and upper edge of the dull heel contact.
+    contact_edges: (Svf, Svf),
+    contact_level: f32,
 
     heel: Phase,
     roll: Phase,
@@ -84,14 +82,9 @@ impl Footstep {
         // A heavier shoe is lower and slower.
         let tone = octaves(pitch, 1.6) * octaves(size, -0.9);
         let time = octaves(size, 0.7);
-        let ring = octaves(decay, 2.0) * time;
 
-        let mut floor = Body::silent();
-        for (i, &(hz, level)) in FLOOR.iter().enumerate() {
-            let hz = hz * tone * (1.0 + 0.04 * rng.bipolar());
-            let level = level + 2.0 * rng.bipolar();
-            let seconds = lerp(0.009, 0.0035, i as f32 / FLOOR.len() as f32) * ring;
-            floor.set(i, hz, seconds, db(level), 0.25 * rng.bipolar(), sample_rate);
+        for _ in 0..DRAWS_BEFORE_PACE {
+            rng.next_u64();
         }
 
         // Walking pace: the ball follows the heel after roughly a tenth of a second.
@@ -115,10 +108,14 @@ impl Footstep {
             position: 0,
             length: (end * sample_rate) as u32,
             fade_out: FADE_OUT_SECONDS * sample_rate,
-            floor,
-            heel_contact: Contact::new(lerp(0.0055, 0.0022, intensity) * time, 1.0, sample_rate),
-            ball_contact: Contact::new(0.009 * time, 0.4, sample_rate),
-            ball_at: (ball_start * sample_rate) as u32,
+            heel_rng: Rng::new(patch.seed ^ HEEL_STREAM),
+            // Harder steps touch down faster.
+            contact: Phase::new(0.0, lerp(0.022, 0.012, intensity) * time, sample_rate),
+            contact_edges: (
+                Svf::new(300.0 * tone, 0.6, sample_rate),
+                Svf::new(1_100.0 * tone, 0.6, sample_rate),
+            ),
+            contact_level: HEEL_LEVEL * noise_rate,
             heel: Phase::new(0.0, 0.065 * time * octaves(decay, 1.2), sample_rate),
             roll: Phase::new(0.02 * time, ball_start + 0.04 * time, sample_rate),
             ball,
@@ -130,7 +127,7 @@ impl Footstep {
             grit,
             rumble_cut: [rumble_cut.clone(), rumble_cut],
             echoes: Echoes::new(&mut rng, sample_rate),
-            level: lerp(0.7, 1.8, intensity),
+            level: lerp(0.95, 1.69, intensity),
             rng,
         }
     }
@@ -144,13 +141,13 @@ impl Footstep {
         if self.is_finished() {
             return [0.0; 2];
         }
-        let mut force = self.heel_contact.next_force().0;
-        if self.position >= self.ball_at {
-            force += self.ball_contact.next_force().0;
-        }
-        let knock = self.floor.process(force);
+        let (low_edge, high_edge) = &mut self.contact_edges;
+        let white = low_edge.process(self.heel_rng.bipolar()).high;
+        let contact = high_edge.process(white).low
+            * swell(self.contact.at(self.position), 1, 3)
+            * self.contact_level;
 
-        // The heel strikes; the ball only swells, about 10 dB below it.
+        // The heel comes first; the ball only swells, about 10 dB below it.
         let pressure = 1.5 * swell(self.heel.at(self.position), 1, 4)
             + 0.25 * swell(self.roll.at(self.position), 2, 2)
             + 0.5 * swell(self.ball.at(self.position), 3, 2);
@@ -168,7 +165,7 @@ impl Footstep {
         for (i, (low_edge, high_edge)) in self.friction.iter_mut().enumerate() {
             let white = 0.75 * shared + 0.45 * self.rng.bipolar();
             let noise = high_edge.process(low_edge.process(white).high).low;
-            let dry = 0.62 * knock[i] + noise * rub;
+            let dry = contact + noise * rub;
             out[i] = self.rumble_cut[i].process(dry).high;
         }
         let out = self.echoes.process(out);

@@ -1,9 +1,10 @@
 //! Two stones knocked together.
 //!
-//! Stone barely rings. What we hear is the contact itself, which lasts a
-//! fraction of a millisecond, a few milliseconds of dense resonance, and the
-//! stones touching again several times within a few hundredths of a second.
-//! Longer ringing turns it into wood, and a low thud into a game punch.
+//! Stone barely rings. What we hear is one hard contact, which lasts a fraction
+//! of a millisecond, a few milliseconds of dense resonance, and one or two much
+//! weaker touches afterwards. Touches that follow closely on each other merge
+//! into the sound of dragging, resonances around 1 kHz turn it into wood, and a
+//! low thud into a game punch.
 
 use crate::dsp::{Rng, Svf, lerp, octaves};
 use crate::patch::{Param, Patch};
@@ -11,9 +12,18 @@ use crate::strike::{Body, Contact, Echoes, LAST_ECHO_SECONDS, db, fade_seconds, 
 
 /// Modes inside the stones, spread evenly in pitch.
 const MODES: usize = 14;
-/// First hit, bounces and chips that fall off.
-const HITS: usize = 12;
-const BOUNCES: usize = 3;
+/// First hit, the touches after it and the chips that fall off.
+const HITS: usize = 1 + BOUNCES + CHIPS;
+const BOUNCES: usize = 2;
+const CHIPS: usize = 4;
+/// Chips break off only above this Grit.
+const CHIP_GRIT: f32 = 0.6;
+/// Resonances below this sound like wood, so they are weaker and shorter.
+const WOODY_HZ: f32 = 1_500.0;
+/// The middle of the Size slider is the stone the owner liked best.
+const SIZE_OFFSET: f32 = 0.25;
+/// Keeps the grain of the contact apart from the other random details.
+const GRAIN_STREAM: u64 = 0x4752_4149;
 const FADE_OUT_SECONDS: f32 = 0.01;
 
 #[derive(Clone, Copy, Default)]
@@ -28,6 +38,9 @@ pub struct Stone {
     fade_out: f32,
     sample_rate: f32,
     rng: Rng,
+    grain_rng: Rng,
+    /// How rough the surfaces are where they touch.
+    grain: f32,
     body: Body<MODES>,
     contact: Contact,
     contact_seconds: f32,
@@ -43,7 +56,7 @@ pub struct Stone {
 impl Stone {
     pub fn new(patch: &Patch, sample_rate: f32) -> Self {
         let pitch = patch.get(Param::Pitch);
-        let size = patch.get(Param::Size);
+        let size = patch.get(Param::Size) + SIZE_OFFSET;
         let decay = patch.get(Param::Decay);
         let grit = patch.get(Param::Grit);
         let intensity = patch.get(Param::Intensity);
@@ -57,8 +70,9 @@ impl Stone {
             let x = (i as f32 + rng.unipolar()) / MODES as f32;
             // From 1 to 9 kHz, strongest in the middle.
             let hz = 1_000.0 * 9.0_f32.powf(x) * tone;
-            let level = -10.0 * (2.0 * x - 1.0).powi(2) + 4.0 * rng.bipolar();
-            let seconds = fade_seconds(hz / tone, 45.0, 0.006) * ring;
+            let woody = (WOODY_HZ / hz).log2().max(0.0);
+            let level = -10.0 * (2.0 * x - 1.0).powi(2) - 9.0 * woody + 4.0 * rng.bipolar();
+            let seconds = fade_seconds(hz / tone, 45.0, 0.006) * ring * (hz / WOODY_HZ).min(1.0);
             body.set(
                 i,
                 hz,
@@ -72,27 +86,28 @@ impl Stone {
 
         let mut hits = [Hit::default(); HITS];
         hits[0].strength = 1.0;
-        // Bounces come faster and weaker, like a dropped coin settling.
+        // Each later touch is far enough from the one before to be heard on its
+        // own, and much weaker.
         let mut at = 0.0;
-        let mut gap = lerp(0.007, 0.014, rng.unipolar()) * ring.sqrt();
         for (i, hit) in hits.iter_mut().enumerate().skip(1).take(BOUNCES) {
-            at += gap;
-            gap *= lerp(0.45, 0.75, rng.unipolar());
+            let gap = lerp(0.022, 0.034, rng.unipolar()) * (1.0 - 0.3 * (i - 1) as f32);
+            at += gap * ring.sqrt();
             *hit = Hit {
                 at: (at * sample_rate) as u32,
-                strength: db(-3.0 - 5.5 * i as f32 + 2.0 * rng.bipolar()),
+                strength: db(-5.0 - 8.0 * i as f32 + 2.0 * rng.bipolar()),
             };
         }
         let bounces_end = at;
-        // Fragments fall for a while. Without grit there are none.
+        // Chips fall one by one.
+        let chips = ((grit - CHIP_GRIT) / (1.0 - CHIP_GRIT)).max(0.0);
         for hit in hits.iter_mut().skip(1 + BOUNCES) {
-            at += lerp(0.002, 0.016, rng.unipolar()) * ring.sqrt();
+            at += lerp(0.022, 0.05, rng.unipolar()) * ring.sqrt();
             *hit = Hit {
                 at: (at * sample_rate) as u32,
-                strength: grit * db(-15.0 - 10.0 * rng.unipolar()),
+                strength: chips * db(-14.0 - 8.0 * rng.unipolar()),
             };
         }
-        let last_hit = if grit > 0.0 { at } else { bounces_end };
+        let last_hit = if chips > 0.0 { at } else { bounces_end };
         // Seven fade times are 60 dB.
         let end = last_hit + 7.0 * 0.006 * ring + LAST_ECHO_SECONDS + FADE_OUT_SECONDS;
 
@@ -105,6 +120,8 @@ impl Stone {
             length: (end * sample_rate) as u32,
             fade_out: FADE_OUT_SECONDS * sample_rate,
             sample_rate,
+            grain_rng: Rng::new(patch.seed ^ GRAIN_STREAM),
+            grain: 1.5 * grit,
             body,
             contact: Contact::default(),
             contact_seconds,
@@ -140,11 +157,15 @@ impl Stone {
         }
         let (force, change) = self.contact.next_force();
         let ringing = self.body.process(force);
-        let click = 0.6 * self.click_cut.process(change).high;
-        let out = self.echoes.process([
+        let rough = change * (1.0 + self.grain * self.grain_rng.bipolar());
+        let click = 0.6 * self.click_cut.process(rough).high;
+        let dry = [
             ringing[0] + click * self.click_pan[0],
             ringing[1] + click * self.click_pan[1],
-        ]);
+        ];
+        // Half the usual echoes: more of them smear the clack into a scrape.
+        let echoed = self.echoes.process(dry);
+        let out = [0, 1].map(|i| 0.5 * (dry[i] + echoed[i]));
 
         let remaining = (self.length - self.position - 1) as f32;
         let gain = self.level * (remaining / self.fade_out).min(1.0);
