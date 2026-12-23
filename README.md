@@ -11,6 +11,9 @@ Every change on `main` is published under [Releases](https://github.com/spoerkfa
 - **Windows:** `Ambiton-setup.exe`, or `Ambiton-portable.zip` to run without installing.
 - **Zorin, Ubuntu, Mint, Debian:** `sudo apt install ./Ambiton-linux-amd64.deb`
 - **Fedora:** `sudo dnf install ./Ambiton-linux-x86_64.rpm`
+- **Other Linux:** unpack `Ambiton-linux-x86_64.tar.gz` and start `Ambiton/ambiton`. This copy does not update itself.
+
+The setup and the Linux packages add Ambiton to the start menu.
 
 **Updates:** installed copies ask GitHub for a newer build at every start. "Download update" fetches and verifies it, "Restart and update" installs it and starts Ambiton again. Linux asks for your password. "Check for updates" in the status bar does the same on demand. Copies you build yourself never check on their own.
 
@@ -23,6 +26,16 @@ cargo run --release
 ```
 
 Pick a material, move the sliders, press Space to play.
+
+### Install your own build
+
+On Zorin, Ubuntu, Mint and Debian, this puts it into the start menu:
+
+```
+cargo build --release
+scripts/make-linux-packages.sh 0
+sudo apt install ./target/packages/Ambiton-linux-amd64.deb
+```
 
 ## License
 

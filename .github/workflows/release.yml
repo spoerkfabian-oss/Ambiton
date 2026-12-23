@@ -83,6 +83,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config rpm xvfb
       - run: cargo build --release --locked -p ambiton
       - run: scripts/make-linux-packages.sh "$AMBITON_BUILD"
+      - run: test "$(ls target/packages | wc -l)" = 3
       - name: The .deb installs and the program starts
         run: |
           sudo apt-get install -y ./target/packages/Ambiton-linux-amd64.deb

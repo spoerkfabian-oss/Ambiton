@@ -2,7 +2,9 @@
 # Builds the Linux packages from target/release/ambiton into target/packages:
 #   Ambiton-linux-amd64.deb   (Ubuntu, Zorin, Mint, Debian)
 #   Ambiton-linux-x86_64.rpm  (Fedora)
-# Usage: scripts/make-linux-packages.sh <build number>   (needs dpkg-deb and rpmbuild)
+#   Ambiton-linux-x86_64.tar.gz  (any other distribution, does not update itself)
+# Usage: scripts/make-linux-packages.sh <build number>
+# Needs dpkg-deb. The .rpm also needs rpmbuild and is left out without it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -11,7 +13,7 @@ base="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
 version="$base.$build"
 out="target/packages"
 work="$PWD/target/linux-pkg"
-rm -rf "$work"
+rm -rf "$work" "$out"
 mkdir -p "$out" "$work"
 
 stage() {
@@ -20,6 +22,8 @@ stage() {
     mkdir -p "$dest/usr/bin"
     ln -s /opt/ambiton/ambiton "$dest/usr/bin/ambiton"
     install -Dm644 packaging/linux/ambiton.desktop "$dest/usr/share/applications/ambiton.desktop"
+    install -Dm644 packaging/linux/ambiton.metainfo.xml \
+        "$dest/usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml"
     install -Dm644 crates/ambiton-app/assets/icon-256.png \
         "$dest/usr/share/icons/hicolor/256x256/apps/ambiton.png"
     install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE
@@ -52,6 +56,15 @@ for s in postinst postrm; do
 done
 dpkg-deb -Zxz --root-owner-group --build "$deb" "$out/Ambiton-linux-amd64.deb"
 
+port="$work/Ambiton"
+install -Dm755 -s target/release/ambiton "$port/ambiton"
+cp LICENSE-MIT LICENSE-APACHE "$port/"
+tar -czf "$out/Ambiton-linux-x86_64.tar.gz" -C "$work" Ambiton
+
+if ! command -v rpmbuild >/dev/null; then
+    echo "rpmbuild not found: no .rpm built" >&2
+    exit 0
+fi
 rpm="$work/rpm"
 mkdir -p "$rpm"/{BUILD,RPMS,SPECS,stage}
 stage "$rpm/stage"
@@ -83,6 +96,7 @@ $caches
 /opt/ambiton
 /usr/bin/ambiton
 /usr/share/applications/ambiton.desktop
+/usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml
 /usr/share/icons/hicolor/256x256/apps/ambiton.png
 %doc /usr/share/doc/ambiton
 SPEC

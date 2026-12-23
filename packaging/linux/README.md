@@ -1,3 +1,6 @@
 # packaging/linux
 
-The start-menu entry for the Linux packages. `scripts/make-linux-packages.sh` puts it into the `.deb` and `.rpm`.
+`scripts/make-linux-packages.sh` puts these into the `.deb` and `.rpm`:
+
+- `ambiton.desktop`: the start-menu entry.
+- `ambiton.metainfo.xml`: the description shown by software centres.
