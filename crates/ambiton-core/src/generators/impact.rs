@@ -1,114 +1,241 @@
 //! Footsteps and impacts.
 //!
-//! Three layers feed a soft clipper: a bank of decaying sine modes (the body of
-//! the struck object), filtered noise (contact and debris) and a pitch-dropping
-//! sine (weight). Footsteps strike twice, heel then toe.
+//! Every material mixes the same layers in different proportions: a bank of
+//! decaying sine modes (the ringing body), a noise burst (contact), a low noise
+//! thud (weight), chips (loose debris) and, for glass, a faint low sine. Weight
+//! is noise on purpose: a loud sine that drops in pitch sounds like a kick drum.
+//!
+//! Solid objects need many close, inharmonic modes. With only a few, or with a
+//! dominant lowest one, the ear hears a tuned instrument instead.
 
 use crate::dsp::{Rng, Svf, decay_coef, flush, lerp, octaves};
 use crate::patch::{Param, Patch};
 use std::f32::consts::{FRAC_PI_4, TAU};
 
-const MODES: usize = 12;
+const MODES: usize = 32;
 const MAX_SECONDS: f32 = 6.0;
 const FADE_OUT_SECONDS: f32 = 0.01;
+/// Resonance of a chip: enough to give each tick a pitch, too short to ring.
+const CHIP_Q: f32 = 2.5;
+
+/// Where a material's modes lie, as multiples of the base frequency.
+enum Partials {
+    List(&'static [f32]),
+    /// Evenly spread on average, like the modes of a plate or a solid block.
+    Dense {
+        count: usize,
+        spacing: f32,
+    },
+}
+
+impl Partials {
+    fn len(&self) -> usize {
+        match self {
+            Self::List(ratios) => ratios.len(),
+            Self::Dense { count, .. } => *count,
+        }
+    }
+
+    fn ratio(&self, i: usize) -> f32 {
+        match self {
+            Self::List(ratios) => ratios.get(i).copied().unwrap_or(1.0),
+            Self::Dense { spacing, .. } => 1.0 + i as f32 * spacing,
+        }
+    }
+}
 
 struct Material {
-    ratios: [f32; MODES],
+    partials: Partials,
+    /// Random spread of each mode's frequency, as a fraction.
+    detune: f32,
     base_hz: f32,
+    /// Modes below this are weakened, so no single low tone dominates.
+    low_cut_hz: f32,
+    /// Multiplies the frequency up to which a hit excites the modes.
+    brightness: f32,
     /// 60 dB decay time of the lowest mode.
     t60: f32,
     /// How much faster higher modes die away.
     damping: f32,
+    /// Octaves of time covered by the Decay slider.
+    decay_range: f32,
     modes: f32,
     noise: f32,
     noise_hz: f32,
     noise_t60: f32,
-    thump: f32,
-    /// Debris grains per second at full grit.
+    /// How far full grit stretches the noise. Long noise tails sound synthetic.
+    grit_stretch: f32,
+    /// Noise grains per second at full grit.
     grains: f32,
+    thud: f32,
+    thud_hz: f32,
+    thud_t60: f32,
+    chips: f32,
+    /// Chips per second at full grit.
+    chip_rate: f32,
+    chip_hz: f32,
+    debris_t60: f32,
+    sine: f32,
+    drive: f32,
+    /// Time the objects touch, which rounds off the onset. Zero for a hard tick.
+    contact: f32,
     second_hit: bool,
 }
 
 /// Same order as `Category::Impacts.variants()`.
 const MATERIALS: [Material; 5] = [
-    // Footstep
+    // Footstep: almost no ringing, a soft heel thud and a scuffing sole.
     Material {
-        ratios: [
-            1.0, 1.43, 1.91, 2.47, 3.1, 3.72, 4.41, 5.2, 6.1, 7.05, 8.1, 9.3,
-        ],
-        base_hz: 150.0,
-        t60: 0.07,
-        damping: 0.35,
-        modes: 0.35,
-        noise: 0.55,
-        noise_hz: 1_300.0,
-        noise_t60: 0.09,
-        thump: 0.4,
-        grains: 900.0,
+        partials: Partials::Dense {
+            count: 14,
+            spacing: 0.55,
+        },
+        detune: 0.08,
+        base_hz: 170.0,
+        low_cut_hz: 200.0,
+        brightness: 0.8,
+        t60: 0.06,
+        damping: 0.3,
+        decay_range: 2.0,
+        modes: 1.1,
+        noise: 1.3,
+        noise_hz: 1_100.0,
+        noise_t60: 0.055,
+        grit_stretch: 1.3,
+        grains: 0.0,
+        thud: 0.42,
+        thud_hz: 170.0,
+        thud_t60: 0.07,
+        chips: 0.9,
+        chip_rate: 1_100.0,
+        chip_hz: 2_600.0,
+        debris_t60: 0.16,
+        sine: 0.0,
+        drive: 1.1,
+        contact: 0.0015,
         second_hit: true,
     },
-    // Wood
+    // Wood: a dense board whose high modes die quickly, behind a dry knock.
     Material {
-        ratios: [
-            1.0, 2.57, 3.4, 4.95, 6.1, 7.3, 8.9, 10.6, 12.2, 14.1, 16.3, 18.8,
-        ],
-        base_hz: 230.0,
-        t60: 0.22,
-        damping: 0.3,
-        modes: 1.0,
-        noise: 0.3,
-        noise_hz: 1_900.0,
-        noise_t60: 0.04,
-        thump: 0.4,
-        grains: 260.0,
+        partials: Partials::Dense {
+            count: 24,
+            spacing: 0.47,
+        },
+        detune: 0.07,
+        base_hz: 210.0,
+        low_cut_hz: 300.0,
+        brightness: 1.0,
+        t60: 0.15,
+        damping: 0.4,
+        decay_range: 2.5,
+        modes: 3.0,
+        noise: 0.5,
+        noise_hz: 2_200.0,
+        noise_t60: 0.014,
+        grit_stretch: 1.4,
+        grains: 0.0,
+        thud: 0.1,
+        thud_hz: 190.0,
+        thud_t60: 0.05,
+        chips: 0.45,
+        chip_rate: 260.0,
+        chip_hz: 2_300.0,
+        debris_t60: 0.12,
+        sine: 0.0,
+        drive: 0.8,
+        contact: 0.0008,
         second_hit: false,
     },
-    // Metal
+    // Metal: a plate, with its energy spread over many high, long modes.
     Material {
-        ratios: [
-            1.0, 1.58, 2.14, 2.65, 3.16, 3.9, 4.63, 5.42, 6.3, 7.25, 8.6, 10.1,
-        ],
-        base_hz: 420.0,
-        t60: 1.5,
+        partials: Partials::Dense {
+            count: MODES,
+            spacing: 0.83,
+        },
+        detune: 0.045,
+        base_hz: 290.0,
+        low_cut_hz: 1_500.0,
+        brightness: 2.6,
+        t60: 1.7,
+        damping: 0.035,
+        decay_range: 4.0,
+        modes: 4.5,
+        noise: 0.35,
+        noise_hz: 5_500.0,
+        noise_t60: 0.012,
+        grit_stretch: 1.4,
+        grains: 0.0,
+        thud: 0.04,
+        thud_hz: 220.0,
+        thud_t60: 0.04,
+        chips: 0.3,
+        chip_rate: 180.0,
+        chip_hz: 6_000.0,
+        debris_t60: 0.2,
+        sine: 0.0,
+        drive: 0.6,
+        contact: 0.0004,
+        second_hit: false,
+    },
+    // Stone: a dry, bright clack that is over almost at once, then chips.
+    Material {
+        partials: Partials::Dense {
+            count: 26,
+            spacing: 0.31,
+        },
+        detune: 0.09,
+        base_hz: 880.0,
+        low_cut_hz: 1_300.0,
+        brightness: 0.9,
+        t60: 0.055,
         damping: 0.12,
-        modes: 1.0,
-        noise: 0.2,
-        noise_hz: 4_500.0,
-        noise_t60: 0.03,
-        thump: 0.2,
-        grains: 160.0,
-        second_hit: false,
-    },
-    // Stone
-    Material {
-        ratios: [
-            1.0, 1.37, 1.9, 2.33, 2.9, 3.41, 4.2, 5.1, 6.0, 7.1, 8.4, 9.9,
-        ],
-        base_hz: 520.0,
-        t60: 0.08,
-        damping: 0.15,
-        modes: 0.7,
-        noise: 0.55,
-        noise_hz: 2_600.0,
-        noise_t60: 0.08,
-        thump: 0.3,
-        grains: 700.0,
+        decay_range: 2.0,
+        modes: 3.6,
+        noise: 0.6,
+        noise_hz: 3_600.0,
+        noise_t60: 0.022,
+        grit_stretch: 1.3,
+        grains: 0.0,
+        thud: 0.07,
+        thud_hz: 240.0,
+        thud_t60: 0.035,
+        chips: 0.7,
+        chip_rate: 420.0,
+        chip_hz: 4_200.0,
+        debris_t60: 0.2,
+        sine: 0.0,
+        drive: 0.6,
+        contact: 0.0004,
         second_hit: false,
     },
     // Glass
     Material {
-        ratios: [
+        partials: Partials::List(&[
             1.0, 1.013, 2.32, 2.35, 4.25, 4.31, 5.4, 6.63, 7.9, 9.38, 10.9, 12.2,
-        ],
+        ]),
+        detune: 0.02,
         base_hz: 1_150.0,
+        low_cut_hz: 0.0,
+        brightness: 1.0,
         t60: 0.7,
         damping: 0.18,
+        decay_range: 5.0,
         modes: 1.0,
         noise: 0.25,
         noise_hz: 7_000.0,
         noise_t60: 0.03,
-        thump: 0.05,
+        grit_stretch: 1.8,
         grains: 420.0,
+        thud: 0.0,
+        thud_hz: 200.0,
+        thud_t60: 0.03,
+        chips: 0.0,
+        chip_rate: 0.0,
+        chip_hz: 7_000.0,
+        debris_t60: 0.03 * 3.0,
+        sine: 0.05,
+        drive: 1.0,
+        contact: 0.0,
         second_hit: false,
     },
 ];
@@ -146,19 +273,35 @@ pub struct Impact {
     grain: [f32; 2],
     grain_decay: f32,
 
-    thump_level: f32,
-    thump_env: f32,
-    thump_decay: f32,
-    thump_hz: f32,
-    thump_phase: f32,
-    thump_sweep: f32,
-    thump_sweep_decay: f32,
+    sine_level: f32,
+    sine_env: f32,
+    sine_decay: f32,
+    sine_hz: f32,
+    sine_phase: f32,
+    sine_sweep: f32,
+    sine_sweep_decay: f32,
+
+    debris_rng: Rng,
+    thud_rng: Rng,
+    thud: Svf,
+    thud_level: f32,
+    thud_env: f32,
+    thud_smooth: f32,
+    thud_decay: f32,
+    thud_attack: f32,
+
+    chips: [Svf; 2],
+    chip_chance: f32,
+    chip_level: f32,
+    chip_hz: f32,
 
     second_hit_at: Option<u32>,
     second_noise_hz: f32,
 
     drive: f32,
     level: f32,
+    /// Onset ramp per sample.
+    attack: f32,
 }
 
 impl Impact {
@@ -170,25 +313,40 @@ impl Impact {
         let grit = patch.get(Param::Grit);
         let intensity = patch.get(Param::Intensity);
         let mut rng = Rng::new(patch.seed);
+        // Separate, so the debris layers never shift the main stream.
+        let mut debris_rng = Rng::new(!patch.seed);
 
         let pitch_mul = octaves(pitch, 3.0);
         let base_hz = mat.base_hz * pitch_mul * octaves(size, -2.0);
-        let time_mul = octaves(decay, 5.0) * octaves(size, 1.0);
+        let time_mul = octaves(decay, mat.decay_range) * octaves(size, 1.0);
 
         // Harder hits have a shorter contact time and excite more high modes.
-        let brightness_hz = mat.base_hz * pitch_mul * lerp(1.5, 14.0, intensity * intensity);
+        let brightness_hz =
+            mat.base_hz * pitch_mul * lerp(1.5, 14.0, intensity * intensity) * mat.brightness;
         let nyquist_guard = sample_rate * 0.45;
         let mode_t60 = (mat.t60 * time_mul).clamp(0.015, MAX_SECONDS / 1.2);
         let mut modes = [Mode::default(); MODES];
         let mut amps = [0.0_f32; MODES];
-        for ((mode, amp), &ratio) in modes.iter_mut().zip(&mut amps).zip(&mat.ratios) {
+        for (i, (mode, amp)) in modes
+            .iter_mut()
+            .zip(&mut amps)
+            .enumerate()
+            .take(mat.partials.len())
+        {
+            let ratio = mat.partials.ratio(i);
             // Draw first, so skipping a mode never shifts the random stream.
             let (detune, strike, pan) = (rng.bipolar(), rng.unipolar(), rng.bipolar());
-            let hz = base_hz * ratio * (1.0 + 0.02 * detune);
+            // Modes that all start in step add up to one loud spike.
+            let sign = match mat.partials {
+                Partials::Dense { .. } if debris_rng.bipolar() < 0.0 => -1.0,
+                _ => 1.0,
+            };
+            let hz = base_hz * ratio * (1.0 + mat.detune * detune);
             if hz >= nyquist_guard {
                 continue;
             }
             *amp = lerp(0.35, 1.0, strike) / (1.0 + (hz / brightness_hz).powi(2));
+            *amp *= 1.0 / (1.0 + (mat.low_cut_hz * pitch_mul / hz).powi(2));
             let r = decay_coef(mode_t60 / (1.0 + mat.damping * (ratio - 1.0)), sample_rate);
             let (sin, cos) = (TAU * hz / sample_rate).sin_cos();
             // Equal-power pan, wider for larger objects.
@@ -198,8 +356,8 @@ impl Impact {
                 y: 0.0,
                 cos: cos * r,
                 sin: sin * r,
-                left: angle.cos(),
-                right: angle.sin(),
+                left: angle.cos() * sign,
+                right: angle.sin() * sign,
             };
         }
         let sum: f32 = amps.iter().sum();
@@ -210,19 +368,26 @@ impl Impact {
         }
 
         let noise_hz = mat.noise_hz * octaves(pitch, 1.5) * octaves(size, -1.5);
-        let noise_t60 = (mat.noise_t60 * time_mul.sqrt() * lerp(0.7, 1.8, grit)).min(1.0);
-        let debris_t60 = (mat.noise_t60 * 3.0 * time_mul).clamp(0.03, 2.0);
-        let thump_t60 = (0.16 * octaves(size, 2.0) * octaves(decay, 2.0)).min(1.0);
+        let noise_t60 =
+            (mat.noise_t60 * time_mul.sqrt() * lerp(0.7, mat.grit_stretch, grit)).min(1.0);
+        let debris_t60 = (mat.debris_t60 * time_mul).clamp(0.03, 2.0);
+        let thud_t60 = (mat.thud_t60 * octaves(size, 1.5) * octaves(decay, 1.5)).min(0.4);
+        let thud_hz = mat.thud_hz * octaves(size, -1.0) * octaves(pitch, 0.7);
+        let sine_t60 = (0.16 * octaves(size, 2.0) * octaves(decay, 2.0)).min(1.0);
 
         let second_hit = mat
             .second_hit
             .then(|| lerp(0.06, 0.13, size) * lerp(0.85, 1.15, rng.unipolar()));
 
-        let hit_tail = noise_t60.max(debris_t60 * grit.sqrt()).max(thump_t60);
+        let hit_tail = noise_t60
+            .max(debris_t60 * grit.sqrt())
+            .max(if mat.sine > 0.0 { sine_t60 } else { thud_t60 });
         let seconds =
             (mode_t60.max(hit_tail + second_hit.unwrap_or(0.0)) * 1.2).clamp(0.05, MAX_SECONDS);
 
         let filter = Svf::new(noise_hz * lerp(0.6, 1.5, intensity), 0.6, sample_rate);
+        let chip_hz = mat.chip_hz * octaves(pitch, 1.0) * octaves(size, -1.0);
+        let chip_filter = Svf::new(chip_hz, CHIP_Q, sample_rate);
         Self {
             sample_rate,
             position: 0,
@@ -242,17 +407,33 @@ impl Impact {
             grain_level: grit * 2.5,
             grain: [0.0; 2],
             grain_decay: decay_coef(lerp(0.012, 0.005, pitch), sample_rate),
-            thump_level: mat.thump * lerp(0.5, 1.4, size),
-            thump_env: 1.0,
-            thump_decay: decay_coef(thump_t60, sample_rate),
-            thump_hz: 62.0 * octaves(pitch, 1.0) * octaves(size, -1.0),
-            thump_phase: 0.0,
-            thump_sweep: 1.0,
-            thump_sweep_decay: decay_coef(0.06, sample_rate),
+            sine_level: mat.sine * lerp(0.5, 1.4, size),
+            sine_env: 1.0,
+            sine_decay: decay_coef(sine_t60, sample_rate),
+            sine_hz: 62.0 * octaves(pitch, 1.0) * octaves(size, -1.0),
+            sine_phase: 0.0,
+            sine_sweep: 1.0,
+            sine_sweep_decay: decay_coef(0.06, sample_rate),
+            debris_rng,
+            thud_rng: Rng::new(patch.seed ^ 0x7468_7564),
+            thud: Svf::new(thud_hz, 0.7, sample_rate),
+            // Undoes the energy the low-pass removes from white noise.
+            thud_level: mat.thud * lerp(0.5, 1.6, size) * (sample_rate / thud_hz).sqrt(),
+            thud_env: 1.0,
+            thud_smooth: 0.0,
+            thud_decay: decay_coef(thud_t60, sample_rate),
+            thud_attack: 1.0 - decay_coef(lerp(0.02, 0.006, intensity), sample_rate),
+            chips: [chip_filter.clone(), chip_filter],
+            chip_chance: mat.chip_rate * grit / sample_rate,
+            chip_level: mat.chips * lerp(0.3, 1.0, grit),
+            chip_hz,
             second_hit_at: second_hit.map(|s| (s * sample_rate) as u32),
             second_noise_hz: noise_hz * lerp(0.6, 1.5, intensity) * 1.6,
-            drive: lerp(1.0, 2.0, intensity) + 3.0 * grit * grit,
+            drive: (lerp(1.0, 2.0, intensity) + 3.0 * grit * grit) * mat.drive,
             level: lerp(0.35, 0.95, intensity),
+            attack: 1.0
+                / (mat.contact * lerp(2.0, 0.7, intensity) * octaves(size, 1.0) * sample_rate)
+                    .max(1.0),
         }
     }
 
@@ -296,24 +477,58 @@ impl Impact {
             *out = (f.band + 0.4 * f.low) * self.noise_level;
             *grain = flush(*grain * self.grain_decay);
         }
+        let chips = self.next_chips();
+        let thud = self.next_thud();
         self.noise_env = flush(self.noise_env * self.noise_decay);
         self.debris_env = flush(self.debris_env * self.debris_decay);
 
-        let thump = (TAU * self.thump_phase).sin() * self.thump_env * self.thump_level;
-        self.thump_phase += self.thump_hz * (1.0 + 2.0 * self.thump_sweep) / self.sample_rate;
-        self.thump_phase -= self.thump_phase.floor();
-        self.thump_env = flush(self.thump_env * self.thump_decay);
-        self.thump_sweep = flush(self.thump_sweep * self.thump_sweep_decay);
+        let sine = (TAU * self.sine_phase).sin() * self.sine_env * self.sine_level;
+        self.sine_phase += self.sine_hz * (1.0 + 2.0 * self.sine_sweep) / self.sample_rate;
+        self.sine_phase -= self.sine_phase.floor();
+        self.sine_env = flush(self.sine_env * self.sine_decay);
+        self.sine_sweep = flush(self.sine_sweep * self.sine_sweep_decay);
 
         let remaining = self.length - self.position - 1;
         let fade = (remaining as f32 / self.fade_out as f32).min(1.0);
         self.position += 1;
 
-        let gain = self.level * fade;
+        let onset = (self.position as f32 * self.attack).min(1.0);
+        let gain = self.level * fade * onset * onset;
         [
-            ((left + noise[0] + thump) * self.drive).tanh() * gain,
-            ((right + noise[1] + thump) * self.drive).tanh() * gain,
+            ((left + noise[0] + chips[0] + thud + sine) * self.drive).tanh() * gain,
+            ((right + noise[1] + chips[1] + thud + sine) * self.drive).tanh() * gain,
         ]
+    }
+
+    /// Loose fragments: short ticks at random times, pitches and positions.
+    #[inline]
+    fn next_chips(&mut self) -> [f32; 2] {
+        let mut hit = [0.0_f32; 2];
+        // Always drawn, so another chip never reshuffles the ones after it.
+        let [chance, hz, size, pan] = std::array::from_fn(|_| self.debris_rng.unipolar());
+        if chance < self.chip_chance * self.debris_env {
+            let hz = self.chip_hz * octaves(hz, 2.0);
+            // Cubed, so a few fragments stand out from many small ones.
+            let size = size.powi(3) * self.debris_env.sqrt();
+            let pan = lerp(0.2, 0.8, pan);
+            // A higher filter passes more of an impulse: keep chips level.
+            let amp = self.chip_level * size * self.sample_rate / (hz * 3.0);
+            hit = [amp * (1.0 - pan), amp * pan];
+            for filter in &mut self.chips {
+                filter.set(hz, CHIP_Q, self.sample_rate);
+            }
+        }
+        let [left, right] = &mut self.chips;
+        [left.process(hit[0]).band, right.process(hit[1]).band]
+    }
+
+    #[inline]
+    fn next_thud(&mut self) -> f32 {
+        self.thud_smooth =
+            flush(self.thud_smooth + self.thud_attack * (self.thud_env - self.thud_smooth));
+        self.thud_env = flush(self.thud_env * self.thud_decay);
+        let white = self.thud_rng.bipolar();
+        self.thud.process(white * self.thud_smooth).band * self.thud_level
     }
 
     /// The toe: brighter and lighter than the heel, with less weight behind it.
@@ -321,7 +536,9 @@ impl Impact {
     fn start_second_hit(&mut self) {
         self.noise_env = self.noise_env.max(0.6);
         self.debris_env = self.debris_env.max(0.7);
-        self.thump_sweep = self.thump_sweep.max(0.4);
+        self.thud_env = self.thud_env.max(0.35);
+        // The sole rolls onto the ground, so its scuff swells instead of striking.
+        self.noise_attack = 1.0 - decay_coef(0.03, self.sample_rate);
         for filter in &mut self.filters {
             filter.set(self.second_noise_hz, 0.6, self.sample_rate);
         }

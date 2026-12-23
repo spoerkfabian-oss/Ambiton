@@ -109,3 +109,40 @@ fn decay_slider_lengthens_and_pitch_slider_raises() {
         assert!(crossings(&high) > crossings(&low), "{variant}");
     }
 }
+
+#[test]
+fn moving_grit_does_not_reshuffle_the_sound() {
+    // A slightly different Grit must give a slightly different sound.
+    let mut patch = Patch::default();
+    let a = render(&patch, SR);
+    patch.set(Param::Grit, 0.5);
+    let b = render(&patch, SR);
+    let energy = |f: &mut dyn Iterator<Item = f32>| f.map(|v| v * v).sum::<f32>();
+    let difference = energy(&mut a.iter().zip(&b).map(|(x, y)| x[0] - y[0]));
+    let relative = (difference / energy(&mut a.iter().map(|x| x[0]))).sqrt();
+    assert!(relative < 0.22, "{relative}");
+}
+
+#[test]
+fn glass_stays_as_approved() {
+    let glass = Patch {
+        variant: 4,
+        ..Patch::default()
+    };
+    let frames = render(&glass, SR);
+    // Loudness of consecutive 25 ms windows, times 10000.
+    let loudness: Vec<f32> = frames
+        .chunks_exact(1_200)
+        .take(GLASS.len())
+        .map(|w| (w.iter().map(|[l, _]| l * l).sum::<f32>() / 1_200.0).sqrt() * 1.0e4)
+        .collect();
+    let matches = loudness
+        .iter()
+        .zip(GLASS)
+        .all(|(a, b)| (a / b - 1.0).abs() < 0.02);
+    assert!(matches && loudness.len() == GLASS.len(), "{loudness:.0?}");
+}
+
+const GLASS: [f32; 12] = [
+    3858.1, 1982.6, 2060.7, 2133.7, 1108.8, 724.6, 1005.9, 662.2, 242.0, 419.6, 365.6, 134.0,
+];

@@ -92,7 +92,32 @@ fn stop_fades_to_silence_without_a_jump() {
     control.stop();
     engine.process(&mut block);
     assert!(block[0] != [0.0; 2]);
-    assert!(block[245..].iter().all(|f| *f == [0.0; 2]));
+    assert!(block[390..].iter().all(|f| *f == [0.0; 2]));
+}
+
+#[test]
+fn retriggering_never_exceeds_a_single_sound() {
+    // Overlapping hits used to add up beyond full scale and crackle.
+    for variant in 0..Category::Impacts.variants().len() as u8 {
+        let mut patch = Patch {
+            variant,
+            ..Patch::default()
+        };
+        let mut loudest: f32 = 0.0;
+        let mut single: f32 = 0.0;
+        let (mut control, mut engine) = engine(SR, 1.0);
+        let mut block = [[0.0; 2]; 64];
+        for i in 0..400 {
+            if i % 7 == 0 {
+                patch.params[0] = i as f32 / 400.0;
+                control.play(patch);
+                single = single.max(ambiton_core::render::peak(&render(&patch, SR)));
+            }
+            engine.process(&mut block);
+            loudest = loudest.max(ambiton_core::render::peak(&block));
+        }
+        assert!(loudest <= single, "{variant}: {loudest} > {single}");
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ const VOICES: usize = 8;
 const QUEUE_CAPACITY: usize = 64;
 /// Bounds the work a single callback spends on commands.
 const MAX_COMMANDS_PER_BLOCK: usize = 8;
-const CHOKE_SECONDS: f32 = 0.005;
+const CHOKE_SECONDS: f32 = 0.008;
 const VOLUME_SMOOTH_SECONDS: f32 = 0.01;
 
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +21,9 @@ enum Command {
 
 struct Slot {
     voice: Voice,
+    /// Samples of silence before the voice starts, while older ones fade out.
+    /// Overlapping them instead would exceed full scale and crackle.
+    delay: u32,
     gain: f32,
     /// Subtracted from `gain` every sample. Non-zero once the voice is choked.
     fade: f32,
@@ -51,6 +54,7 @@ pub fn engine(sample_rate: f32, volume: f32) -> (Controller, Engine) {
         volume_coef: 1.0 - (-1.0 / (VOLUME_SMOOTH_SECONDS * sample_rate)).exp(),
         slots: std::array::from_fn(|_| Slot {
             voice: Voice::silent(),
+            delay: 0,
             gain: 0.0,
             fade: 0.0,
         }),
@@ -85,7 +89,9 @@ impl Engine {
         for _ in 0..MAX_COMMANDS_PER_BLOCK {
             match self.commands.pop() {
                 Ok(Command::Play(patch)) => self.start(&patch),
-                Ok(Command::Stop) => self.choke_all(),
+                Ok(Command::Stop) => {
+                    self.choke_all();
+                }
                 Err(_) => break,
             }
         }
@@ -97,9 +103,15 @@ impl Engine {
                     slot.gain = 0.0;
                     break;
                 }
+                if slot.delay > 0 {
+                    slot.delay -= 1;
+                    continue;
+                }
                 let [l, r] = slot.voice.next_frame();
-                frame[0] += l * slot.gain;
-                frame[1] += r * slot.gain;
+                // Smoothstep: a straight fade has corners that can be heard.
+                let gain = slot.gain * slot.gain * (3.0 - 2.0 * slot.gain);
+                frame[0] += l * gain;
+                frame[1] += r * gain;
                 slot.gain -= slot.fade;
             }
         }
@@ -120,7 +132,7 @@ impl Engine {
     }
 
     fn start(&mut self, patch: &Patch) {
-        self.choke_all();
+        let audible = self.choke_all();
         // Prefer a free slot, otherwise steal the one that has faded furthest.
         let mut best = 0;
         for i in 1..VOICES {
@@ -130,15 +142,28 @@ impl Engine {
         }
         self.slots[best] = Slot {
             voice: Voice::new(patch, self.sample_rate),
+            delay: if audible {
+                (CHOKE_SECONDS * self.sample_rate) as u32 + 1
+            } else {
+                0
+            },
             gain: 1.0,
             fade: 0.0,
         };
     }
 
-    fn choke_all(&mut self) {
+    /// Fades out everything and drops voices that have not started yet. Returns
+    /// whether anything can still be heard.
+    fn choke_all(&mut self) -> bool {
         let fade = 1.0 / (CHOKE_SECONDS * self.sample_rate);
+        let mut audible = false;
         for slot in &mut self.slots {
+            if slot.delay > 0 || slot.voice.is_finished() {
+                slot.gain = 0.0;
+            }
             slot.fade = fade;
+            audible |= slot.gain > 0.0;
         }
+        audible
     }
 }

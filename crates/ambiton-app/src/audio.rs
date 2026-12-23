@@ -4,15 +4,22 @@ use ambiton_core::engine::{Controller, Engine, engine};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Frames mixed at a time. The buffer lives inside the callback closure.
 const BLOCK: usize = 128;
 
+/// Set by the stream's error callback, read by the UI.
+#[derive(Default)]
+struct Health {
+    lost: AtomicBool,
+    dropouts: AtomicU32,
+}
+
 pub struct Audio {
     pub controller: Controller,
     pub description: String,
-    lost: Arc<AtomicBool>,
+    health: Arc<Health>,
     /// Dropping the stream stops playback.
     _stream: cpal::Stream,
 }
@@ -27,7 +34,7 @@ impl Audio {
         let config: cpal::StreamConfig = supported.into();
 
         let (controller, engine) = engine(config.sample_rate as f32, volume);
-        let lost = Arc::new(AtomicBool::new(false));
+        let health = Arc::new(Health::default());
         let build = match format {
             SampleFormat::F32 => build::<f32>,
             SampleFormat::F64 => build::<f64>,
@@ -41,20 +48,26 @@ impl Audio {
             other => return Err(format!("Unsupported sample format {other}")),
         };
         let stream =
-            build(&device, config, engine, Arc::clone(&lost)).map_err(|e| e.to_string())?;
+            build(&device, config, engine, Arc::clone(&health)).map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
 
         Ok(Self {
             controller,
             description: format!("{} Hz, {} ch", config.sample_rate, config.channels),
-            lost,
+            health,
             _stream: stream,
         })
     }
 
     /// True once the device has gone away and the stream must be reopened.
     pub fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.health.lost.load(Ordering::Relaxed)
+    }
+
+    /// How often the device ran out of samples, each time an audible crackle.
+    /// Linux only: cpal does not report this for playback on Windows.
+    pub fn dropouts(&self) -> u32 {
+        self.health.dropouts.load(Ordering::Relaxed)
     }
 }
 
@@ -62,7 +75,7 @@ fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut engine: Engine,
-    lost: Arc<AtomicBool>,
+    health: Arc<Health>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let mut block = [[0.0_f32; 2]; BLOCK];
@@ -71,15 +84,13 @@ fn build<T: SizedSample + FromSample<f32>>(
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
             assert_no_alloc::assert_no_alloc(|| fill(data, channels, &mut engine, &mut block));
         },
-        // May run on the audio thread: store a flag, never log or lock.
-        move |err: cpal::Error| {
-            let recoverable = matches!(
-                err.kind(),
-                ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
-            );
-            if !recoverable {
-                lost.store(true, Ordering::Relaxed);
+        // May run on the audio thread: touch atomics only, never log or lock.
+        move |err: cpal::Error| match err.kind() {
+            ErrorKind::Xrun => {
+                health.dropouts.fetch_add(1, Ordering::Relaxed);
             }
+            ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {}
+            _ => health.lost.store(true, Ordering::Relaxed),
         },
         None,
     )
