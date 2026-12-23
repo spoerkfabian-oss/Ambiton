@@ -42,10 +42,14 @@ fn the_counter_detects_allocations() {
 fn engine_never_allocates() {
     let (mut control, mut engine) = engine(SR, 1.0);
     let mut block = [[0.0; 2]; 256];
-    for variant in 0..Category::Impacts.variants().len() as u8 {
+    let all = Category::ALL
+        .into_iter()
+        .flat_map(|c| (0..c.variants().len() as u8).map(move |v| (c, v)));
+    for (category, variant) in all {
         // More triggers than voices, so stealing is covered too.
         for seed in 0..20 {
             assert!(control.play(Patch {
+                category,
                 variant,
                 seed,
                 ..Patch::default()

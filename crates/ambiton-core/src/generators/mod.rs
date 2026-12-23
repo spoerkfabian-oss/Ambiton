@@ -3,4 +3,7 @@
 
 pub mod footstep;
 pub mod impact;
+pub mod laser;
 pub mod stone;
+pub mod ui;
+pub mod whoosh;

@@ -27,9 +27,9 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 
 ### Phase 3: One-shot generators
 
-- [ ] Whooshes / Swipes
-- [ ] UI Clicks / Beeps, with pitches snapped to a scale
-- [ ] Sci-Fi / Lasers, with anti-aliased oscillators
+- [x] Whooshes / Swipes
+- [x] UI Clicks / Beeps, with pitches snapped to a scale
+- [x] Sci-Fi / Lasers, with anti-aliased oscillators
 
 ### Phase 4: Sustained generators
 

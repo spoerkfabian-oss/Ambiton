@@ -1,6 +1,6 @@
 //! Small allocation-free DSP building blocks.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 /// Values below this are flushed to zero to avoid slow denormal arithmetic.
 const DENORMAL_FLOOR: f32 = 1.0e-15;
@@ -26,6 +26,73 @@ pub fn octaves(control: f32, octaves: f32) -> f32 {
 pub fn decay_coef(seconds: f32, sample_rate: f32) -> f32 {
     // ln(0.001)
     (-6.907_755 / (seconds.max(1.0e-4) * sample_rate)).exp()
+}
+
+/// Equal-power gains for a position from -1 (left) to 1 (right).
+#[inline]
+pub fn pan_gains(pan: f32) -> [f32; 2] {
+    let (sin, cos) = (FRAC_PI_4 * (1.0 + pan.clamp(-1.0, 1.0))).sin_cos();
+    [cos, sin]
+}
+
+/// Oscillator phase in cycles. The corrected waveforms use polyBLEP, which
+/// rounds off each jump so that far less folds back below Nyquist.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Phasor(f32);
+
+impl Phasor {
+    pub fn new(phase: f32) -> Self {
+        Self(phase - phase.floor())
+    }
+
+    /// Returns the current phase and moves on by `step` cycles per sample.
+    #[inline]
+    pub fn advance(&mut self, step: f32) -> f32 {
+        let now = self.0;
+        let next = now + step;
+        self.0 = next - next.floor();
+        now
+    }
+
+    #[inline]
+    pub fn sine(&mut self, step: f32) -> f32 {
+        (TAU * self.advance(step)).sin()
+    }
+
+    /// A band-limited pulse of the given duty cycle, without its DC offset.
+    #[inline]
+    pub fn pulse(&mut self, step: f32, width: f32) -> f32 {
+        let step = step.clamp(0.0, 0.25);
+        let width = width.clamp(0.05, 0.95);
+        let t = self.advance(step);
+        let naive = if t < width { 1.0 } else { -1.0 };
+        let fall = t - width;
+        naive + blep(t, step) - blep(fall - fall.floor(), step) - (2.0 * width - 1.0)
+    }
+
+    /// A band-limited rising sawtooth.
+    #[inline]
+    pub fn saw(&mut self, step: f32) -> f32 {
+        let step = step.clamp(0.0, 0.25);
+        let t = self.advance(step);
+        2.0 * t - 1.0 - blep(t, step)
+    }
+}
+
+/// Difference between a band-limited and a hard step of height 2 at phase 0.
+#[inline]
+fn blep(t: f32, step: f32) -> f32 {
+    if step <= 0.0 {
+        0.0
+    } else if t < step {
+        let x = t / step;
+        x + x - x * x - 1.0
+    } else if t > 1.0 - step {
+        let x = (t - 1.0) / step;
+        x * x + x + x + 1.0
+    } else {
+        0.0
+    }
 }
 
 /// Seeded xorshift64* generator. Not cryptographic, but fast and reproducible.
@@ -132,6 +199,39 @@ mod tests {
             assert!((0.0..1.0).contains(&x));
         }
         assert_ne!(Rng::new(7).next_u64(), Rng::new(8).next_u64());
+    }
+
+    /// Power of everything that is not a harmonic of a 5 kHz wave, in dB
+    /// relative to the whole signal.
+    fn aliasing(mut wave: impl FnMut() -> f32) -> f32 {
+        const N: usize = 4_800;
+        let x: Vec<f32> = (0..N).map(|_| wave()).collect();
+        let total: f32 = x.iter().map(|v| v * v).sum::<f32>() / N as f32;
+        // 500 periods fit exactly, so each harmonic is a single frequency.
+        let harmonics: f32 = [5_000.0, 10_000.0, 15_000.0, 20_000.0]
+            .iter()
+            .map(|hz| {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (i, v) in x.iter().enumerate() {
+                    let (s, c) = (TAU * hz * i as f32 / 48_000.0).sin_cos();
+                    re += v * c;
+                    im += v * s;
+                }
+                2.0 * (re * re + im * im) / (N * N) as f32
+            })
+            .sum();
+        10.0 * ((total - harmonics).max(1.0e-12) / total).log10()
+    }
+
+    #[test]
+    fn corrected_waves_alias_far_less_than_hard_edged_ones() {
+        let step = 5_000.0 / 48_000.0;
+        let (mut a, mut b, mut c) = (Phasor::default(), Phasor::default(), Phasor::default());
+        let naive = aliasing(|| 2.0 * a.advance(step) - 1.0);
+        let saw = aliasing(|| b.saw(step));
+        assert!(saw < naive - 8.0, "saw {saw} dB, naive {naive} dB");
+        let pulse = aliasing(|| c.pulse(step, 0.3));
+        assert!(pulse < naive - 6.0, "pulse {pulse} dB");
     }
 
     #[test]

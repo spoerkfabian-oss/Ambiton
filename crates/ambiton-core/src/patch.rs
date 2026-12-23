@@ -69,7 +69,10 @@ impl Category {
     pub fn variants(self) -> &'static [&'static str] {
         match self {
             Self::Impacts => &["Footstep", "Wood", "Metal", "Stone", "Glass"],
-            _ => &[],
+            Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
+            Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
+            Self::SciFi => &["Laser", "Blaster", "Charge", "Zap", "Teleport"],
+            Self::Ambience | Self::Engines => &[],
         }
     }
 
