@@ -1,5 +1,6 @@
 //! The command line: `ambiton [--profile <file>] [preset]`.
 
+use crate::dialogs::is_preset;
 use anyhow::{Context, bail};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -19,11 +20,15 @@ impl Args {
         while let Some(arg) = args.next() {
             if arg == "--profile" {
                 let file = args.next().context("--profile needs a file name")?;
-                parsed.profile = Some(file.into());
-            } else if parsed.preset.is_none() {
-                parsed.preset = Some(arg.into());
+                let file = PathBuf::from(file);
+                if is_preset(&file) {
+                    bail!("--profile would replace the preset {}", file.display());
+                }
+                parsed.profile = Some(file);
             } else {
-                bail!("usage: ambiton [--profile <file>] [preset]");
+                // Windows passes every file that is dropped on the program. A window
+                // has room for one, and stopping here would give no message.
+                parsed.preset.get_or_insert_with(|| arg.into());
             }
         }
         Ok(parsed)
@@ -54,6 +59,8 @@ mod tests {
             both
         );
         assert!(parse(&["--profile"]).is_err());
-        assert!(parse(&["a", "b"]).is_err());
+        assert!(parse(&["--profile", "my step.ambiton"]).is_err());
+        let two = parse(&["a.ambiton", "b.ambiton"]).unwrap();
+        assert_eq!(two.preset, Some("a.ambiton".into()));
     }
 }

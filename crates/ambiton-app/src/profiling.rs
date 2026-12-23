@@ -40,7 +40,8 @@ mod recording {
     pub struct Recording(Session);
 
     impl Recording {
-        /// Records into a new file. Works once per start of the app.
+        /// Records into this file and replaces it if it exists. Works once per
+        /// start of the app.
         pub fn start(path: &Path) -> anyhow::Result<Self> {
             let session = Session::start(path)
                 .with_context(|| format!("could not record to {}", path.display()))?;

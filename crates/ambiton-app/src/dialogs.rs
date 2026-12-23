@@ -8,6 +8,15 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 pub const PRESET_EXTENSIONS: &[&str] = &["ambiton", "json"];
 const PRESET: &str = "Ambiton preset";
 
+/// Judged by the name alone.
+pub fn is_preset(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        PRESET_EXTENSIONS
+            .iter()
+            .any(|known| e.eq_ignore_ascii_case(known))
+    })
+}
+
 /// A dialog that may still be open.
 pub struct Dialog(Receiver<Option<PathBuf>>);
 

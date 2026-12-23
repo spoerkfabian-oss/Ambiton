@@ -1,6 +1,6 @@
 //! Saving and loading presets through file dialogs.
 
-use crate::dialogs::{Answer, Dialog, PRESET_EXTENSIONS};
+use crate::dialogs::{Answer, Dialog, PRESET_EXTENSIONS, is_preset};
 use crate::export::file_name;
 use ambiton_core::patch::Patch;
 use ambiton_core::preset::{from_json, to_json};
@@ -87,12 +87,7 @@ impl Presets {
 
 /// Returns the path actually used. A failed save leaves an existing file as it was.
 fn write(path: PathBuf, patch: &Patch) -> anyhow::Result<PathBuf> {
-    let has_extension = path.extension().is_some_and(|e| {
-        PRESET_EXTENSIONS
-            .iter()
-            .any(|known| e.eq_ignore_ascii_case(known))
-    });
-    let path = if has_extension {
+    let path = if is_preset(&path) {
         // The dialog has already asked before replacing this file.
         path
     } else {
