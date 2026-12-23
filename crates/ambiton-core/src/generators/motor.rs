@@ -30,9 +30,6 @@ const BLOCK: [(f32, f32); 4] = [(1.0, 1.0), (1.63, 0.8), (2.71, 0.7), (4.35, 0.5
 const STROKE: f32 = 0.25;
 /// Longest pipe in samples: 21 ms at 192 kHz.
 const PIPE_SAMPLES: usize = 4_096;
-/// What we hear is how fast the pressure at the open end changes, not the
-/// pressure itself. Below this, the sound gets weaker by 6 dB per octave.
-const RADIATION_HZ: f32 = 320.0;
 
 pub struct Motor {
     design: &'static Design,
@@ -114,7 +111,7 @@ impl Motor {
             fall_coef: 0.0,
             pulse_gain: 0.0,
             flow: [0.0; PIPES],
-            flow_coef: 1.0 - (-TAU * RADIATION_HZ / sample_rate).exp(),
+            flow_coef: 1.0 - (-TAU * design.radiation_hz / sample_rate).exp(),
             pipes: std::array::from_fn(|_| Pipe::new(2_600.0, sample_rate)),
             chambers: std::array::from_fn(|_| {
                 std::array::from_fn(|_| Pipe::new(5_000.0, sample_rate))
@@ -262,7 +259,7 @@ impl Motor {
         }
         // No two combustions are alike, least of all in a badly running engine.
         let luck = self.luck.unipolar();
-        let loss = (0.08 + 0.8 * self.uneven * self.uneven) * luck * luck;
+        let loss = self.design.misfire * (0.08 + 0.8 * self.uneven * self.uneven) * luck * luck;
         let own = self.strengths.get(self.next).copied().unwrap_or(1.0);
         let strength = own * (1.0 - loss);
         // The pulse began between two samples.
@@ -291,7 +288,7 @@ impl Motor {
         let white = self.rng.bipolar() * self.noise_rate;
         let swirl = 2.0 * self.turbulence.process(white).low;
         // Gas tears at the walls: noise that follows the pressure.
-        let rough = lerp(0.08, 0.9, self.grit * self.grit);
+        let rough = self.design.tearing * lerp(0.08, 0.9, self.grit * self.grit);
         let mut pipes = [0.0; PIPES];
         for (i, out) in pipes.iter_mut().enumerate() {
             let pressure = (self.fall[i] - self.rise[i]) * self.pulse_gain;
@@ -330,25 +327,33 @@ impl Motor {
 
         // Both pipes reach both ears, so that nothing cancels in mono.
         let [a, b] = pipes;
-        [0.8 * a + 0.4 * b, 0.4 * a + 0.8 * b].map(|v| limit((v + near) * self.gain))
+        let [near_ear, far_ear] = self.design.ears;
+        [near_ear * a + far_ear * b, far_ear * a + near_ear * b]
+            .map(|v| limit((v + near) * self.gain))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::generators::engine_designs::Cylinder;
 
     #[test]
-    fn every_cylinder_breathes_in_right_after_its_exhaust_stroke() {
-        let mut motor = Motor::new(&Design::BIKE_A, &Patch::default(), 48_000.0);
+    fn a_cylinder_breathes_in_right_after_its_exhaust_stroke() {
+        static ONE: Design = Design {
+            cylinders: &[Cylinder {
+                at: 0.0,
+                feed: [1.0; PIPES],
+            }],
+            ..Design::CAR
+        };
+        let mut motor = Motor::new(&ONE, &Patch::default(), 48_000.0);
         let mut open_at = |cycle: f64| {
             motor.cycle = cycle;
             motor.open_intakes()
         };
-        // The cylinders fire at 0 and 0.4375.
         assert!(open_at(0.125).abs() < 1.0e-6);
         assert!((open_at(0.375) - 1.0).abs() < 1.0e-3);
-        assert!(open_at(0.6).abs() < 1.0e-6);
-        assert!((open_at(0.8125) - 1.0).abs() < 1.0e-3);
+        assert!(open_at(0.75).abs() < 1.0e-6);
     }
 }

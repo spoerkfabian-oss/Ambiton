@@ -158,9 +158,9 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
     // Order n/2 is at index n - 1 of the half orders.
     let strongest = |levels: &[f32]| (1..=6).max_by(|&a, &b| levels[a].total_cmp(&levels[b]));
     let car = orders(0, 2_100.0);
-    let v8 = orders(1, 1_300.0);
-    let truck = orders(2, 850.0);
-    let motorbike = orders(3, 2_600.0);
+    let v8 = orders(1, 1_700.0);
+    let truck = orders(2, 1_050.0);
+    let motorbike = orders(3, 3_600.0);
     assert_eq!(strongest(&car), Some(3), "four cylinders: {car:?}");
     assert_eq!(strongest(&truck), Some(5), "six cylinders: {truck:?}");
     // The sides of a V8 fire unevenly, which is heard as strong half orders.
@@ -173,7 +173,7 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
 #[test]
 fn an_engine_does_not_stumble_where_its_loop_starts_again() {
     // Turns per minute, and shots per cycle that are heard most.
-    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 1_300.0, 8), (2, 850.0, 6)] {
+    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 1_700.0, 8), (2, 1_050.0, 6)] {
         let mut patch = patch(Category::Engines, variant);
         patch.set(Param::Decay, 0.0);
         patch.set(Param::Grit, 0.0);
@@ -204,7 +204,7 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
     // Turns per minute at Pitch 0.8, and shots per cycle.
     for (variant, rpm, shots) in [
         (0, 2_100.0 * 0.9_f32.exp2(), 4.0),
-        (1, 1_300.0 * 0.9_f32.exp2(), 8.0),
+        (1, 1_700.0 * 0.9_f32.exp2(), 8.0),
     ] {
         for (motion, seed) in [0.5, 0.75]
             .into_iter()
@@ -265,7 +265,7 @@ fn loudness(frames: &[[f32; 2]]) -> f64 {
 }
 
 #[test]
-fn all_sustained_sounds_are_about_equally_loud() {
+fn sustained_sounds_have_the_loudness_the_owner_asked_for() {
     let levels: Vec<_> = all()
         .map(|p| (p, loudness(&render_loop(&p, SR, 20.0))))
         .collect();
@@ -273,7 +273,12 @@ fn all_sustained_sounds_are_about_equally_loud() {
         println!("{:?} {} {lufs:.1}", patch.category, patch.variant);
     }
     for (patch, lufs) in levels {
-        assert!((-21.5..-18.5).contains(&lufs), "{patch:?}: {lufs}");
+        // Wind lies behind other sounds, so it is quieter.
+        let wanted = match patch.category {
+            Category::Ambience => -26.0,
+            _ => -20.0,
+        };
+        assert!((lufs - wanted).abs() < 1.5, "{patch:?}: {lufs}");
     }
 }
 
@@ -290,13 +295,11 @@ fn brightness(patch: &Patch) -> f32 {
 
 #[test]
 fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
+    // Car has the sound the owner approved. The others are darker on purpose.
+    let car = brightness(&patch(Category::Engines, 0));
+    assert!(car > -17.0, "{car}");
     for variant in 0..4 {
         let usual = patch(Category::Engines, variant);
-        assert!(
-            brightness(&usual) > -17.0,
-            "{variant}: {}",
-            brightness(&usual)
-        );
         for param in [Param::Intensity, Param::Pitch] {
             let [low, high] = [0.2, 0.9].map(|value| {
                 let mut patch = usual;

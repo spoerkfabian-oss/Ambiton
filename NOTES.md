@@ -37,13 +37,15 @@
 - 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
 - 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
 - 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
-- 2026-12-23 **Sustained sounds share one loudness: -20 LUFS at default sliders, by a fixed gain each.** The owner heard Wind and Rumble as much too loud; they were 12 and 7 dB above the engines. An automatic level would pump and flatten Intensity.
+- 2026-12-23 **Engines and Rumble share one loudness, -20 LUFS at default sliders, and Wind lies at -26, by a fixed gain each.** The owner heard Wind and Rumble as much too loud; they were 12 and 7 dB above the engines. An automatic level would pump and flatten Intensity.
 - 2026-12-23 **Engines got rushing gas, intake, a ringing block and a silencer with two chambers.** The owner heard the first version as fake and the Motorbike as terrible. Measured, it had almost nothing above 1 kHz, and the Motorbike fell nearly silent between shots.
+- 2026-12-23 **Car and Rumble were approved by ear.** Do not change their output without asking.
+- 2026-12-23 **V8 and Truck got softer pulses, less knock and fewer weak combustions.** The owner heard a building site in the V8 and found the Truck odd. The V8 also jumped between left and right, because each side had its own ear.
 
 ## Open issues
 
-- The owner has to choose a Motorbike: `BIKE_A` (V-twin, in use), `BIKE_B` (parallel twin) or `BIKE_C` (inline four) in `engine_designs.rs`. Then remove the others.
-- The reworked engines and the quieter Wind and Rumble need the owner's listening test. The owner liked the sound of Rumble.
+- The owner wants a Motorbike between a V-twin and an inline four, and has to choose: `BIKE_1` (V4, in use) or `BIKE_2` (cross-plane four) in `engine_designs.rs`. Then remove the other.
+- V8, Truck, Motorbike and the level of Wind need the owner's next listening test.
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
 

@@ -11,7 +11,7 @@ use crate::strike::limit;
 const CONTROL: u32 = 16;
 const BANDS: usize = 3;
 /// Brings the default sound to the loudness that all sustained sounds share.
-const LEVEL: f32 = 0.25;
+const LEVEL: f32 = 0.12;
 
 pub struct Wind {
     sample_rate: f32,
