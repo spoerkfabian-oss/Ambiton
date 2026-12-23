@@ -4,7 +4,17 @@ Procedural sound-design and foley synthesizer for game and film SFX. No samples,
 
 **Status:** Phase 1. The Footsteps / Impacts generator works. Other categories, randomize, WAV export and presets follow, see [ROADMAP.md](ROADMAP.md).
 
-## Run
+## Install
+
+Every change on `main` is published under [Releases](https://github.com/spoerkfabian-oss/Ambiton/releases):
+
+- **Windows:** `Ambiton-setup.exe`, or `Ambiton-portable.zip` to run without installing.
+- **Zorin, Ubuntu, Mint, Debian:** `sudo apt install ./Ambiton-linux-amd64.deb`
+- **Fedora:** `sudo dnf install ./Ambiton-linux-x86_64.rpm`
+
+**Updates:** installed copies ask GitHub for a newer build at every start. "Download update" fetches and verifies it, "Restart and update" installs it and starts Ambiton again. Linux asks for your password. "Check for updates" in the status bar does the same on demand. Copies you build yourself never check on their own.
+
+## Build from source
 
 Install [Rust](https://rustup.rs) 1.95 or newer. On Linux, also run `sudo apt install libasound2-dev pkg-config`.
 

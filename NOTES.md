@@ -1,0 +1,22 @@
+# Notes
+
+## Decisions
+
+- 2026-12-22 **Weight is filtered noise, not a falling sine.** The owner heard the first Footstep and Stone as kick drum and retro game punch, and that sine was the cause.
+- 2026-12-22 **Solid materials get 14 to 32 inharmonic modes.** With 12 modes and a dominant lowest one, Wood sounded like hollow plastic and Metal like a cowbell.
+- 2026-12-22 **Glass is frozen.** The owner approved it by ear.
+- 2026-12-22 **A new hit waits until the old one has faded (8 ms).** Overlapping hits exceeded full scale and crackled when a slider changed. 8 ms is too short to notice as delay.
+- 2026-12-22 **Self-update works like Musiton's** (owner request): every push to `main` is an update.
+- 2026-12-22 **CI uses `actions/checkout` v7.** This repository has SHA-256 commit ids, which v5 and older cannot check out.
+
+## Open issues
+
+- No license chosen yet, although the repository is public.
+- The rebuilt materials need the owner's listening test.
+- Losing and reconnecting the audio device is untested on real hardware.
+
+## Known limits
+
+- The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
+- The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
+- If the output device disappears, cpal itself may free its error value on the audio thread. Playback has already ended by then.
