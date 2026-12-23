@@ -71,7 +71,8 @@ impl Category {
             Self::Impacts => &["Footstep", "Wood", "Metal", "Stone", "Glass"],
             Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
             Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
-            Self::SciFi | Self::Ambience | Self::Engines => &[],
+            Self::SciFi => &["Laser", "Blaster", "Charge", "Zap", "Teleport"],
+            Self::Ambience | Self::Engines => &[],
         }
     }
 

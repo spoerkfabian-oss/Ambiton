@@ -3,6 +3,7 @@
 
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
+use crate::generators::laser::Laser;
 use crate::generators::stone::Stone;
 use crate::generators::ui::Ui;
 use crate::generators::whoosh::Whoosh;
@@ -16,6 +17,7 @@ enum Generator {
     Stone(Stone),
     Whoosh(Whoosh),
     Ui(Ui),
+    Laser(Laser),
 }
 
 pub struct Voice(Generator);
@@ -38,7 +40,8 @@ impl Voice {
             },
             Category::Whooshes => Generator::Whoosh(Whoosh::new(patch, sample_rate)),
             Category::Ui => Generator::Ui(Ui::new(patch, sample_rate)),
-            Category::SciFi | Category::Ambience | Category::Engines => Generator::Silent,
+            Category::SciFi => Generator::Laser(Laser::new(patch, sample_rate)),
+            Category::Ambience | Category::Engines => Generator::Silent,
         })
     }
 
@@ -50,6 +53,7 @@ impl Voice {
             Generator::Stone(g) => g.is_finished(),
             Generator::Whoosh(g) => g.is_finished(),
             Generator::Ui(g) => g.is_finished(),
+            Generator::Laser(g) => g.is_finished(),
         }
     }
 
@@ -62,6 +66,7 @@ impl Voice {
             Generator::Stone(g) => g.next_frame(),
             Generator::Whoosh(g) => g.next_frame(),
             Generator::Ui(g) => g.next_frame(),
+            Generator::Laser(g) => g.next_frame(),
         }
     }
 }
