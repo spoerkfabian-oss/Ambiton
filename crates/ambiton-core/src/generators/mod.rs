@@ -4,3 +4,4 @@
 pub mod footstep;
 pub mod impact;
 pub mod stone;
+pub mod whoosh;
