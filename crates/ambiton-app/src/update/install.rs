@@ -355,9 +355,10 @@ mod tests {
         };
         let s = make(Install::Deb, "/it's/a.deb", "/opt/ambiton/ambiton");
         assert!(s.contains("kill -0 7 "));
-        assert!(s.contains(
-            "install -y --no-install-recommends '/it'\\''s/a.deb'; then touch '/w/failed'"
-        ));
+        assert!(s.contains("install -y --no-install-recommends '/it'\\''s/a.deb'; then"));
+        // Windows would join this path with a backslash.
+        let marker = sh_quote(&failed_marker(work));
+        assert!(s.contains(&format!("then touch {marker}; fi")));
         assert!(s.contains("'/opt/ambiton/ambiton' >/dev/null"));
         assert!(make(Install::Rpm, "/a.rpm", "/x").contains("pkexec dnf install -y '/a.rpm'"));
         let s = make(Install::Portable, "it's", "app/Ambiton.exe");
