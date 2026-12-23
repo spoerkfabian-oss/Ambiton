@@ -77,6 +77,7 @@ pub struct Svf {
 pub struct SvfOut {
     pub low: f32,
     pub band: f32,
+    pub high: f32,
 }
 
 impl Svf {
@@ -113,6 +114,7 @@ impl Svf {
             low: v2,
             // Scaled by k for unity gain at the centre frequency.
             band: v1 * self.k,
+            high: x - v1 * self.k - v2,
         }
     }
 }

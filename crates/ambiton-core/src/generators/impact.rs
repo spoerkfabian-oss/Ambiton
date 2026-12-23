@@ -1,4 +1,4 @@
-//! Footsteps and impacts.
+//! Objects that ring when struck: wood, metal and glass.
 //!
 //! Every material mixes the same layers in different proportions: a bank of
 //! decaying sine modes (the ringing body), a noise burst (contact), a low noise
@@ -44,7 +44,7 @@ impl Partials {
     }
 }
 
-struct Material {
+pub struct Material {
     partials: Partials,
     /// Random spread of each mode's frequency, as a fraction.
     detune: f32,
@@ -70,9 +70,6 @@ struct Material {
     thud: f32,
     thud_hz: f32,
     thud_t60: f32,
-    /// Filters the thud twice. Once leaves some hiss, which suits hard contacts
-    /// but makes a shoe sound gritty.
-    muffled: bool,
     chips: f32,
     /// Chips per second at full grit.
     chip_rate: f32,
@@ -80,50 +77,13 @@ struct Material {
     debris_t60: f32,
     sine: f32,
     drive: f32,
-    /// Output level at zero intensity.
-    softest: f32,
     /// Time the objects touch, which rounds off the onset. Zero for a hard tick.
     contact: f32,
-    second_hit: bool,
 }
 
-/// Same order as `Category::Impacts.variants()`.
-const MATERIALS: [Material; 5] = [
-    // Footstep: almost no ringing. A rubber heel lands softly, then the sole scuffs.
-    Material {
-        partials: Partials::Dense {
-            count: 14,
-            spacing: 0.55,
-        },
-        detune: 0.08,
-        base_hz: 140.0,
-        low_cut_hz: 160.0,
-        brightness: 0.6,
-        t60: 0.06,
-        damping: 0.3,
-        decay_range: 2.0,
-        modes: 0.6,
-        noise: 1.1,
-        noise_hz: 480.0,
-        noise_t60: 0.08,
-        grit_stretch: 1.3,
-        grains: 0.0,
-        thud: 0.22,
-        thud_hz: 150.0,
-        thud_t60: 0.07,
-        muffled: true,
-        chips: 0.35,
-        chip_rate: 600.0,
-        chip_hz: 2_000.0,
-        debris_t60: 0.12,
-        sine: 0.0,
-        drive: 0.75,
-        softest: 0.75,
-        contact: 0.0025,
-        second_hit: true,
-    },
-    // Wood: a dense board whose high modes die quickly, behind a dry knock.
-    Material {
+impl Material {
+    /// Wood: a dense board whose high modes die quickly, behind a dry knock.
+    pub const WOOD: Self = Self {
         partials: Partials::Dense {
             count: 24,
             spacing: 0.47,
@@ -144,19 +104,16 @@ const MATERIALS: [Material; 5] = [
         thud: 0.1,
         thud_hz: 190.0,
         thud_t60: 0.05,
-        muffled: false,
         chips: 0.45,
         chip_rate: 260.0,
         chip_hz: 2_300.0,
         debris_t60: 0.12,
         sine: 0.0,
         drive: 0.8,
-        softest: 0.35,
         contact: 0.0008,
-        second_hit: false,
-    },
-    // Metal: a plate, with its energy spread over many high, long modes.
-    Material {
+    };
+    /// Metal: a plate, with its energy spread over many high, long modes.
+    pub const METAL: Self = Self {
         partials: Partials::Dense {
             count: MODES,
             spacing: 0.83,
@@ -177,53 +134,16 @@ const MATERIALS: [Material; 5] = [
         thud: 0.04,
         thud_hz: 220.0,
         thud_t60: 0.04,
-        muffled: false,
         chips: 0.3,
         chip_rate: 180.0,
         chip_hz: 6_000.0,
         debris_t60: 0.2,
         sine: 0.0,
         drive: 0.6,
-        softest: 0.35,
         contact: 0.0004,
-        second_hit: false,
-    },
-    // Stone on stone: a hard, bright clack that is over almost at once, then chips.
-    // Strong modes below about 2 kHz would make it sound like wood hitting stone.
-    Material {
-        partials: Partials::Dense {
-            count: 30,
-            spacing: 0.21,
-        },
-        detune: 0.09,
-        base_hz: 1_350.0,
-        low_cut_hz: 1_900.0,
-        brightness: 1.1,
-        t60: 0.05,
-        damping: 0.1,
-        decay_range: 2.0,
-        modes: 4.2,
-        noise: 0.7,
-        noise_hz: 4_400.0,
-        noise_t60: 0.012,
-        grit_stretch: 1.3,
-        grains: 0.0,
-        thud: 0.03,
-        thud_hz: 320.0,
-        thud_t60: 0.02,
-        muffled: false,
-        chips: 0.8,
-        chip_rate: 420.0,
-        chip_hz: 4_800.0,
-        debris_t60: 0.2,
-        sine: 0.0,
-        drive: 0.6,
-        softest: 0.35,
-        contact: 0.0002,
-        second_hit: false,
-    },
-    // Glass
-    Material {
+    };
+    /// Glass
+    pub const GLASS: Self = Self {
         partials: Partials::List(&[
             1.0, 1.013, 2.32, 2.35, 4.25, 4.31, 5.4, 6.63, 7.9, 9.38, 10.9, 12.2,
         ]),
@@ -243,18 +163,15 @@ const MATERIALS: [Material; 5] = [
         thud: 0.0,
         thud_hz: 200.0,
         thud_t60: 0.03,
-        muffled: false,
         chips: 0.0,
         chip_rate: 0.0,
         chip_hz: 7_000.0,
         debris_t60: 0.03 * 3.0,
         sine: 0.05,
         drive: 1.0,
-        softest: 0.35,
         contact: 0.0,
-        second_hit: false,
-    },
-];
+    };
+}
 
 /// A decaying sine, advanced by rotating (x, y) and shrinking it slightly.
 #[derive(Clone, Copy, Default)]
@@ -300,7 +217,6 @@ pub struct Impact {
     debris_rng: Rng,
     thud_rng: Rng,
     thud: Svf,
-    muffler: Option<Svf>,
     thud_level: f32,
     thud_env: f32,
     thud_smooth: f32,
@@ -312,9 +228,6 @@ pub struct Impact {
     chip_level: f32,
     chip_hz: f32,
 
-    second_hit_at: Option<u32>,
-    second_noise_hz: f32,
-
     drive: f32,
     level: f32,
     /// Onset ramp per sample.
@@ -322,8 +235,7 @@ pub struct Impact {
 }
 
 impl Impact {
-    pub fn new(patch: &Patch, sample_rate: f32) -> Self {
-        let mat = &MATERIALS[usize::from(patch.variant).min(MATERIALS.len() - 1)];
+    pub fn new(mat: &Material, patch: &Patch, sample_rate: f32) -> Self {
         let pitch = patch.get(Param::Pitch);
         let size = patch.get(Param::Size);
         let decay = patch.get(Param::Decay);
@@ -392,15 +304,10 @@ impl Impact {
         let thud_hz = mat.thud_hz * octaves(size, -1.0) * octaves(pitch, 0.7);
         let sine_t60 = (0.16 * octaves(size, 2.0) * octaves(decay, 2.0)).min(1.0);
 
-        let second_hit = mat
-            .second_hit
-            .then(|| lerp(0.06, 0.13, size) * lerp(0.85, 1.15, rng.unipolar()));
-
         let hit_tail = noise_t60
             .max(debris_t60 * grit.sqrt())
             .max(if mat.sine > 0.0 { sine_t60 } else { thud_t60 });
-        let seconds =
-            (mode_t60.max(hit_tail + second_hit.unwrap_or(0.0)) * 1.2).clamp(0.05, MAX_SECONDS);
+        let seconds = (mode_t60.max(hit_tail) * 1.2).clamp(0.05, MAX_SECONDS);
 
         let filter = Svf::new(noise_hz * lerp(0.6, 1.5, intensity), 0.6, sample_rate);
         let chip_hz = mat.chip_hz * octaves(pitch, 1.0) * octaves(size, -1.0);
@@ -436,9 +343,6 @@ impl Impact {
             debris_rng,
             thud_rng: Rng::new(patch.seed ^ 0x7468_7564),
             thud: Svf::new(thud_hz, 0.7, sample_rate),
-            muffler: mat
-                .muffled
-                .then(|| Svf::new(thud_hz * 1.5, 0.7, sample_rate)),
             // Undoes the energy the low-pass removes from white noise.
             thud_level: mat.thud * lerp(0.5, 1.6, size) * (sample_rate / thud_hz).sqrt(),
             thud_env: 1.0,
@@ -449,10 +353,8 @@ impl Impact {
             chip_chance: mat.chip_rate * grit / sample_rate,
             chip_level: mat.chips * lerp(0.3, 1.0, grit),
             chip_hz,
-            second_hit_at: second_hit.map(|s| (s * sample_rate) as u32),
-            second_noise_hz: noise_hz * lerp(0.6, 1.5, intensity) * 1.6,
             drive: (lerp(1.0, 2.0, intensity) + 3.0 * grit * grit) * mat.drive,
-            level: lerp(mat.softest, 0.95, intensity),
+            level: lerp(0.35, 0.95, intensity),
             attack: 1.0
                 / (mat.contact * lerp(2.0, 0.7, intensity) * octaves(size, 1.0) * sample_rate)
                     .max(1.0),
@@ -467,9 +369,6 @@ impl Impact {
     pub fn next_frame(&mut self) -> [f32; 2] {
         if self.is_finished() {
             return [0.0; 2];
-        }
-        if self.second_hit_at == Some(self.position) {
-            self.start_second_hit();
         }
 
         let (mut left, mut right) = (0.0, 0.0);
@@ -550,23 +449,6 @@ impl Impact {
             flush(self.thud_smooth + self.thud_attack * (self.thud_env - self.thud_smooth));
         self.thud_env = flush(self.thud_env * self.thud_decay);
         let white = self.thud_rng.bipolar();
-        let thud = self.thud.process(white * self.thud_smooth).band * self.thud_level;
-        match &mut self.muffler {
-            Some(filter) => filter.process(thud).low,
-            None => thud,
-        }
-    }
-
-    /// The toe: brighter and lighter than the heel, with less weight behind it.
-    /// Envelopes only ever rise here, so nothing jumps down and clicks.
-    fn start_second_hit(&mut self) {
-        self.noise_env = self.noise_env.max(0.45);
-        self.debris_env = self.debris_env.max(0.5);
-        self.thud_env = self.thud_env.max(0.25);
-        // The sole rolls onto the ground, so its scuff swells instead of striking.
-        self.noise_attack = 1.0 - decay_coef(0.03, self.sample_rate);
-        for filter in &mut self.filters {
-            filter.set(self.second_noise_hz, 0.6, self.sample_rate);
-        }
+        self.thud.process(white * self.thud_smooth).band * self.thud_level
     }
 }

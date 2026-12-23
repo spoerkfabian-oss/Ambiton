@@ -1,13 +1,17 @@
 //! A playing instance of a patch. New generators are added to [`Generator`];
 //! enum dispatch keeps every voice inline and heap-free.
 
-use crate::generators::impact::Impact;
+use crate::generators::footstep::Footstep;
+use crate::generators::impact::{Impact, Material};
+use crate::generators::stone::Stone;
 use crate::patch::{Category, Patch};
 
 #[allow(clippy::large_enum_variant)] // Boxing would allocate on the audio thread.
 enum Generator {
     Silent,
+    Footstep(Footstep),
     Impact(Impact),
+    Stone(Stone),
 }
 
 pub struct Voice(Generator);
@@ -20,7 +24,14 @@ impl Voice {
     /// Real-time safe: bounded work, no allocation.
     pub fn new(patch: &Patch, sample_rate: f32) -> Self {
         Self(match patch.category {
-            Category::Impacts => Generator::Impact(Impact::new(patch, sample_rate)),
+            // Same order as `Category::variants`.
+            Category::Impacts => match patch.variant {
+                0 => Generator::Footstep(Footstep::new(patch, sample_rate)),
+                1 => Generator::Impact(Impact::new(&Material::WOOD, patch, sample_rate)),
+                2 => Generator::Impact(Impact::new(&Material::METAL, patch, sample_rate)),
+                3 => Generator::Stone(Stone::new(patch, sample_rate)),
+                _ => Generator::Impact(Impact::new(&Material::GLASS, patch, sample_rate)),
+            },
             _ => Generator::Silent,
         })
     }
@@ -28,7 +39,9 @@ impl Voice {
     pub fn is_finished(&self) -> bool {
         match &self.0 {
             Generator::Silent => true,
+            Generator::Footstep(g) => g.is_finished(),
             Generator::Impact(g) => g.is_finished(),
+            Generator::Stone(g) => g.is_finished(),
         }
     }
 
@@ -36,7 +49,9 @@ impl Voice {
     pub fn next_frame(&mut self) -> [f32; 2] {
         match &mut self.0 {
             Generator::Silent => [0.0; 2],
+            Generator::Footstep(g) => g.next_frame(),
             Generator::Impact(g) => g.next_frame(),
+            Generator::Stone(g) => g.next_frame(),
         }
     }
 }

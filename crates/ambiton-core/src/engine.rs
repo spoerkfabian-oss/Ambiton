@@ -35,7 +35,9 @@ pub struct Engine {
     volume_target: Arc<AtomicU32>,
     volume: f32,
     volume_coef: f32,
-    slots: [Slot; VOICES],
+    /// On the heap, allocated once in [`engine`]: voices are too large for the
+    /// 1 MB stack of the Windows main thread, where the engine is created.
+    slots: Box<[Slot]>,
 }
 
 pub struct Controller {
@@ -52,12 +54,14 @@ pub fn engine(sample_rate: f32, volume: f32) -> (Controller, Engine) {
         volume_target: Arc::clone(&volume_target),
         volume,
         volume_coef: 1.0 - (-1.0 / (VOLUME_SMOOTH_SECONDS * sample_rate)).exp(),
-        slots: std::array::from_fn(|_| Slot {
-            voice: Voice::silent(),
-            delay: 0,
-            gain: 0.0,
-            fade: 0.0,
-        }),
+        slots: (0..VOICES)
+            .map(|_| Slot {
+                voice: Voice::silent(),
+                delay: 0,
+                gain: 0.0,
+                fade: 0.0,
+            })
+            .collect(),
     };
     let controller = Controller {
         commands: tx,

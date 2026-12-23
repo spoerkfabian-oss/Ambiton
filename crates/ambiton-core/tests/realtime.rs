@@ -128,3 +128,17 @@ fn a_full_queue_is_reported() {
         .count();
     assert_eq!(accepted, 64);
 }
+
+#[test]
+fn the_engine_fits_on_a_small_stack() {
+    // The Windows main thread has 1 MB, shared with the whole interface.
+    let run = || {
+        let (mut control, engine) = engine(SR, 1.0);
+        let mut callback = Box::new(engine);
+        control.play(Patch::default());
+        callback.process(&mut [[0.0; 2]; 64]);
+    };
+    let thread = std::thread::Builder::new().stack_size(256 * 1024);
+    thread.spawn(run).unwrap().join().unwrap();
+    assert!(size_of::<ambiton_core::engine::Engine>() < 1_024);
+}

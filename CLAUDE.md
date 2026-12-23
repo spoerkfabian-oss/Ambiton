@@ -15,12 +15,13 @@ These apply to everything reachable from the cpal callback: `fill` in `audio.rs`
 2. **No locks or waiting.** No `Mutex`, `RwLock`, `mpsc`, sleeps or spin loops. Talk to other threads through `rtrb` and atomics only.
 3. **No I/O or syscalls.** No files, logging, `println!` or clock reads.
 4. **No panics.** No `unwrap` or `expect`, no indexing that input can push out of range, no division by a value that can be zero.
-5. **Bounded work.** Every loop has a fixed upper limit. Commands per block are capped.
-6. **Only `Copy`, heap-free data crosses the command queue.** Anything needing allocation is prepared before it is sent.
-7. **Flush decaying state with `dsp::flush`.** This covers envelopes, one-pole smoothers, resonators and filter state. Denormals made one sound render about six times slower.
-8. **No clicks.** Never let sounds overlap in the mix without headroom. Sounds start and end near zero. Smooth any gain that changes while sounding.
-9. **Clamp the output.** `Engine::process` replaces non-finite samples with silence and limits to ±1.
-10. **The stream error callback follows the same rules.** It sets an atomic flag and the UI does the reporting.
+5. **Small stack.** The Windows main thread has 1 MB. Keep large buffers out of values that are moved, and voices below 64 KB.
+6. **Bounded work.** Every loop has a fixed upper limit. Commands per block are capped.
+7. **Only `Copy`, heap-free data crosses the command queue.** Anything needing allocation is prepared before it is sent.
+8. **Flush decaying state with `dsp::flush`.** This covers envelopes, one-pole smoothers, resonators and filter state. Denormals made one sound render about six times slower.
+9. **No clicks.** Never let sounds overlap in the mix without headroom. Sounds start and end near zero. Smooth any gain that changes while sounding.
+10. **Clamp the output.** `Engine::process` replaces non-finite samples with silence and limits to ±1.
+11. **The stream error callback follows the same rules.** It sets an atomic flag and the UI does the reporting.
 
 Rendering for preview or export happens on worker threads, never on the UI or audio thread.
 
@@ -29,6 +30,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 - Same patch and sample rate means identical output. All randomness comes from `Patch::seed`.
 - Draw random numbers in a fixed order, even for parts that are skipped, so moving a slider does not reshuffle the sound.
 - Every slider combination is finite, audible, within ±1 and survives a mono mixdown.
+- Constant saturation makes hits sound like game punches. Use `strike::limit`, which only bends peaks.
 - No loud sine with a falling pitch: it turns any impact into a kick drum. Use filtered noise for weight, and many inharmonic modes for solid materials.
 - Metal and Glass were approved by ear. Do not change their output without asking.
 - Read macros with `Patch::get`, which sanitizes them.

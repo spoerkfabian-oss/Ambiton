@@ -58,7 +58,7 @@ fn random_patches_are_clean_and_audible() {
 #[test]
 fn slider_extremes_are_clean_at_common_sample_rates() {
     for_each_variant(|variant| {
-        for sr in [44_100.0, 48_000.0, 96_000.0] {
+        for sr in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
             for corner in 0..1u32 << PARAM_COUNT {
                 let params = std::array::from_fn(|i| ((corner >> i) & 1) as f32);
                 let patch = Patch {
@@ -114,26 +114,29 @@ fn decay_slider_lengthens_and_pitch_slider_raises() {
 
 #[test]
 fn moving_grit_does_not_reshuffle_the_sound() {
-    // Averaged over seeds: how alike the sounds are, from 0 to 1.
-    let seeds = 20;
-    let likeness = (0..seeds)
-        .map(|seed| {
-            let mut patch = Patch {
-                seed,
-                ..Patch::default()
-            };
-            patch.set(Param::Grit, 0.35);
-            let a = render(&patch, SR);
-            patch.set(Param::Grit, 0.45);
-            let b = render(&patch, SR);
-            let dot = |x: &[[f32; 2]], y: &[[f32; 2]]| {
-                x.iter().zip(y).map(|(x, y)| x[0] * y[0]).sum::<f32>()
-            };
-            dot(&a, &b) / (dot(&a, &a) * dot(&b, &b)).sqrt()
-        })
-        .sum::<f32>()
-        / seeds as f32;
-    assert!(likeness > 0.98, "{likeness}");
+    for variant in [0, 3] {
+        // Averaged over seeds: how alike the sounds are, from 0 to 1.
+        let seeds = 20;
+        let likeness = (0..seeds)
+            .map(|seed| {
+                let mut patch = Patch {
+                    variant,
+                    seed,
+                    ..Patch::default()
+                };
+                patch.set(Param::Grit, 0.35);
+                let a = render(&patch, SR);
+                patch.set(Param::Grit, 0.45);
+                let b = render(&patch, SR);
+                let dot = |x: &[[f32; 2]], y: &[[f32; 2]]| {
+                    x.iter().zip(y).map(|(x, y)| x[0] * y[0]).sum::<f32>()
+                };
+                dot(&a, &b) / (dot(&a, &a) * dot(&b, &b)).sqrt()
+            })
+            .sum::<f32>()
+            / seeds as f32;
+        assert!(likeness > 0.98, "variant {variant}: {likeness}");
+    }
 }
 
 #[test]

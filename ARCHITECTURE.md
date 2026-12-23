@@ -21,7 +21,7 @@
 
 - **One synthesis path.** Playback, preview and export all run `Voice`. A patch at a given sample rate always gives the same samples.
 - **A `Patch` is plain `Copy` data:** category, variant, five macros in 0..1 and a seed. It crosses the queue without allocation, becomes the preset format, and a variation is a new seed plus small macro offsets.
-- **Voices are stored inline.** Generators are fixed-size structs behind an enum, so starting or stealing a voice never touches the heap.
+- **Voices are allocated once.** Generators are fixed-size structs behind an enum in a buffer created with the engine, so starting or stealing a voice overwrites a slot and never touches the heap.
 - **Triggering chokes the previous sound.** It fades out within 8 ms and the new one starts after that. Overlapping them would exceed full scale and crackle.
 - **Stereo inside, mono on demand.** The two channels are kept mono-compatible, so mono export for 3D-positioned game audio does not cancel.
 - **Macros are read at trigger time.** Sustained sounds will add live, smoothed macros.
@@ -48,7 +48,7 @@ Dependencies point one way, from bottom to top:
 
 | Layer | Where |
 | --- | --- |
-| Core | `ambiton-core`: `dsp`, `generators` |
+| Core | `ambiton-core`: `dsp`, `strike` (contacts, resonating bodies, echoes), `generators` |
 | Model | `ambiton-core`: `patch`, `voice`, `engine`, `render` |
 | Services | `ambiton-app`: `audio`, `preview`, `update` |
 | Interface and app | `ambiton-app`: `app`, `main` |

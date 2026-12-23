@@ -10,4 +10,5 @@ pub mod engine;
 pub mod generators;
 pub mod patch;
 pub mod render;
+pub mod strike;
 pub mod voice;

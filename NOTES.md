@@ -5,15 +5,21 @@
 - 2026-12-22 **Weight is filtered noise, not a falling sine.** The owner heard the first Footstep and Stone as kick drum and retro game punch, and that sine was the cause.
 - 2026-12-22 **Solid materials get 14 to 32 inharmonic modes.** With 12 modes and a dominant lowest one, Wood sounded like hollow plastic and Metal like a cowbell.
 - 2026-12-22 **Glass is frozen**, and since 2026-12-23 Metal too. The owner approved both by ear.
-- 2026-12-23 **Stone moved mostly above 2 kHz, Footstep became softer and duller.** The owner heard wood on stone, and steps that were too gritty and punchy. Much of that grit was hiss leaking through the thud's shallow filter, so Footstep filters it twice.
 - 2026-12-22 **A new hit waits until the old one has faded (8 ms).** Overlapping hits exceeded full scale and crackled when a slider changed. 8 ms is too short to notice as delay.
 - 2026-12-22 **Self-update works like Musiton's** (owner request): every push to `main` is an update.
 - 2026-12-22 **CI uses `actions/checkout` v7.** This repository has SHA-256 commit ids, which v5 and older cannot check out.
+- 2026-12-23 **Footstep and Stone got their own models** after tuning failed three times. Research (abstracts and search summaries, not full papers) agrees on the causes:
+  - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
+  - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
+  - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **Footstep and Stone include quiet early echoes** (4 to 30 ms), because dry synthetic hits sound artificial. There is no switch for them yet.
 - 2026-12-23 **Noise is scaled to match its level at 48 kHz.** Metal and Glass are unchanged there, but their noise differs slightly from before on devices with other rates.
 - 2026-12-23 **Licensed MIT OR Apache-2.0** (owner decision): the same as Musiton, so code can move between the two.
 
 ## Open issues
 
+- Early echoes should become switchable for games that add their own room.
+- Playing the same Footstep repeatedly sounds mechanical, because the seed stays the same until Randomize exists (Phase 2).
 - The rebuilt materials need the owner's listening test.
 - Losing and reconnecting the audio device is untested on real hardware.
 
