@@ -104,13 +104,13 @@ impl Knock {
         }
     }
 
-    /// Prepares a knock without starting it. `crush` is the level, attack and
+    /// Prepares a knock without starting it. `parts` are the sizes of the second
+    /// stone and of a corner, next to `radius`. `crush` is the level, attack and
     /// length of the crushing.
-    fn new(rng: &mut Rng, radius: f32, crush: [f32; 3], pan: f32, sample_rate: f32) -> Self {
+    fn new(radius: f32, parts: [f32; 2], crush: [f32; 3], pan: f32, sample_rate: f32) -> Self {
         // An accelerated ball radiates mostly around this frequency.
         let hz = |radius: f32| 1.414 * SPEED_OF_SOUND / (TAU * radius);
-        let second = lerp(0.55, 0.75, rng.unipolar());
-        let corner = lerp(0.3, 0.4, rng.unipolar());
+        let [second, corner] = parts;
         let [level, attack, seconds] = crush;
         let coef = |seconds: f32| (-1.0 / (seconds.max(1.0e-5) * sample_rate)).exp();
         Self {
@@ -157,6 +157,13 @@ impl Knock {
     }
 }
 
+fn draw_parts(rng: &mut Rng) -> [f32; 2] {
+    [
+        lerp(0.55, 0.75, rng.unipolar()),
+        lerp(0.3, 0.4, rng.unipolar()),
+    ]
+}
+
 #[derive(Clone, Copy, Default)]
 struct Touch {
     at: u32,
@@ -169,6 +176,8 @@ struct Chip {
     at: u32,
     strength: f32,
     radius: f32,
+    /// Its other bodies, next to `radius`.
+    parts: [f32; 2],
     pan: f32,
 }
 
@@ -182,7 +191,7 @@ pub struct Stone {
     touches: [Touch; TOUCHES],
     next_touch: usize,
     ring: Body<RINGS>,
-    /// Chips are over long before the next one falls, so they share a knock.
+    /// A chip is over before the next one falls, so they share a knock.
     chip: Knock,
     chips: [Chip; CHIPS],
     next_chip: usize,
@@ -206,13 +215,16 @@ impl Stone {
         let force = intensity - 0.7;
         let softness = (-1.6 * force).exp2() / tone.powf(0.75);
 
+        let crush_seconds = kind.crush_seconds * long * octaves(grit + 0.1, 1.0);
         let crush = [
             kind.crush_level * lerp(0.4, 1.9, grit) * (1.0 + 0.6 * force),
-            kind.crush_attack * softness,
-            kind.crush_seconds * long * octaves(grit + 0.1, 1.0),
+            // An attack as long as the fall would leave nothing to hear.
+            (kind.crush_attack * softness).min(0.25 * crush_seconds),
+            crush_seconds,
         ];
         let pan = 0.15 * rng.bipolar();
-        let main = Knock::new(&mut rng, kind.radius / tone, crush, pan, sample_rate);
+        let parts = draw_parts(&mut rng);
+        let main = Knock::new(kind.radius / tone, parts, crush, pan, sample_rate);
 
         let mut touches = [Touch::default(); TOUCHES];
         let mut at = 0.0;
@@ -236,8 +248,10 @@ impl Stone {
         for i in 0..RINGS {
             let x = i as f32 / (RINGS - 1) as f32;
             let hz = low * (high / low).powf(x) * lerp(0.93, 1.07, rng.unipolar()) * tone;
-            let seconds = 110.0 / (PI * hz) * long;
-            let gain = kind.ring_level * lerp(0.3, 1.0, rng.unipolar());
+            // Low stones ring neither longer nor in the range of wood.
+            let seconds = (110.0 / (PI * hz)).min(0.009) * long;
+            let gain =
+                (hz / 2_500.0).min(1.0).powi(3) * kind.ring_level * lerp(0.3, 1.0, rng.unipolar());
             ring.set(i, hz, seconds, gain, 0.6 * rng.bipolar(), sample_rate);
         }
 
@@ -252,12 +266,13 @@ impl Stone {
                 at: (at * sample_rate) as u32,
                 strength: kind.chip_level * lerp(0.4, 1.9, grit) * quieter,
                 radius: lerp(0.008, 0.016, rng.unipolar()) / tone,
+                parts: draw_parts(&mut rng),
                 pan: 0.6 * rng.bipolar(),
             };
         }
         let last = if kind.chip_level > 0.0 { at } else { 0.0 };
         // Seven fade times are 60 dB.
-        let tail = 7.0 * (crush[2] + crush[1]).max(0.005 * long);
+        let tail = 7.0 * (crush[2] + crush[1]).max(0.009 * long);
         let end = last + tail + LAST_ECHO_SECONDS + FADE_OUT_SECONDS;
 
         Self {
@@ -304,8 +319,7 @@ impl Stone {
         {
             if chip.strength > 0.0 {
                 let crush = [0.5, 0.000_3, 0.001_5];
-                let rng = &mut self.rng;
-                self.chip = Knock::new(rng, chip.radius, crush, chip.pan, self.sample_rate);
+                self.chip = Knock::new(chip.radius, chip.parts, crush, chip.pan, self.sample_rate);
                 self.chip.touch(0.000_2, chip.strength, self.sample_rate);
                 self.chip.crush(chip.strength);
             }

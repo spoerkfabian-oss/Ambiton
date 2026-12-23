@@ -119,3 +119,27 @@ const METAL: [f32; 12] = [
 const GLASS: [f32; 12] = [
     3858.1, 1982.6, 2060.7, 2133.7, 1108.8, 724.6, 1005.9, 662.2, 242.0, 419.6, 365.6, 134.0,
 ];
+
+#[test]
+fn stone_never_rings_like_wood_and_grit_always_matters() {
+    for variant in [3, 5] {
+        for corner in 0..16_u32 {
+            let bit = |i: u32| ((corner >> i) & 1) as f32;
+            let mut patch = Patch {
+                variant,
+                params: [bit(0), bit(1), bit(2), 0.0, bit(3)],
+                ..Patch::default()
+            };
+            // Before the first chip falls.
+            let hit = |patch: &Patch| render(patch, SR)[..480].to_vec();
+            let smooth = hit(&patch);
+            patch.set(Param::Grit, 0.4);
+            assert_ne!(smooth, hit(&patch), "{patch:?}");
+
+            // Quiet before the final fade, so nothing is cut off.
+            let frames = render(&patch, SR);
+            let end = &frames[frames.len() - 720..frames.len() - 480];
+            assert!(peak(end) < 0.004 * peak(&frames), "{patch:?}");
+        }
+    }
+}
