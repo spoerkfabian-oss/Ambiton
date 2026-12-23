@@ -144,6 +144,13 @@ impl Drift {
         }))
     }
 
+    /// Makes every wave return to its start after `samples` at the usual pace.
+    pub fn fit_loop(&mut self, samples: f32) {
+        for (_, step) in &mut self.0 {
+            *step = (*step * samples).round().max(1.0) / samples;
+        }
+    }
+
     /// Moves on by `samples` at `speed` times the usual pace. Returns -1 to 1.
     pub fn advance(&mut self, samples: u32, speed: f32) -> f32 {
         let mut sum = 0.0;

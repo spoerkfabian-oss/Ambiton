@@ -4,6 +4,8 @@
 pub mod footstep;
 pub mod impact;
 pub mod laser;
+pub mod motor;
+pub mod rumble;
 pub mod stone;
 pub mod ui;
 pub mod whoosh;
