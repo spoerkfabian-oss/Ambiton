@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 pub const LARGEST_SPREAD_PERCENT: f32 = 50.0;
 pub const MOST_INSTANCES: u32 = 64;
+pub const LOOP_PRIORITY: u8 = 192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,6 +42,16 @@ impl CueSettings {
         self.pitch_spread = self.pitch_spread.clamp(0.0, LARGEST_SPREAD_PERCENT);
         self.instances = self.instances.min(MOST_INSTANCES);
         self
+    }
+
+    /// The game does not bring back a loop that newer sounds have pushed out, so
+    /// loops have no limit and go before most others.
+    pub fn for_loops(self) -> Self {
+        Self {
+            priority: self.priority.max(LOOP_PRIORITY),
+            instances: 0,
+            ..self
+        }
     }
 
     /// `sounds` are file names in the folder of the cue.
@@ -150,6 +161,17 @@ mod tests {
             instances: MOST_INSTANCES,
         };
         assert_eq!(odd.sanitized(), expected);
+    }
+
+    #[test]
+    fn loops_are_not_pushed_out_by_newer_sounds() {
+        let cue = CueSettings::default().for_loops();
+        assert_eq!((cue.priority, cue.instances), (LOOP_PRIORITY, 0));
+        let important = CueSettings {
+            priority: 250,
+            ..CueSettings::default()
+        };
+        assert_eq!(important.for_loops().priority, 250);
     }
 
     #[test]

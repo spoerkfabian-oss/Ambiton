@@ -15,8 +15,11 @@ fn limits(category: Category) -> Limits {
     Limits {
         category,
         seconds: (3.9, 4.1),
-        // Rumble at its lowest and calmest is a far-off murmur.
-        floor: |_| 0.02,
+        floor: match category {
+            // Rumble at its lowest and calmest is a far-off murmur.
+            Category::Engines => |variant| if variant == 5 { 0.02 } else { 0.04 },
+            _ => |_| 0.05,
+        },
         ends_silent: false,
         quiet_start: false,
     }

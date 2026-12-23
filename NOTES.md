@@ -22,7 +22,7 @@
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
   - `volumeMin` to `volumeMax`: 1 minus "Random volume" to 1, so nothing gets louder than exported.
   - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
-  - `priority` and `maxInstances`: "Priority" and "At once". `noRepeat` is always true, `limitMode` always `steal`.
+  - `priority` and `maxInstances`: "Priority" and "At once". Loops get no limit and at least 192, because Ungine does not bring back a loop that a newer sound has pushed out. `noRepeat` is always true, `limitMode` always `steal`.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, ambiences included (engines: see their own entries). An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
@@ -43,7 +43,7 @@
   - Read in full later: Baldan et al. 2015. Their engine also lacked highs. It adds intake, block and a silencer of several reflecting pipes, as ours now does.
   - Read in part: https://arxiv.org/abs/2606.21521. Listeners rated harmonics alone at 35 of 100 for realism, with noise bands 61 to 71, recordings 61 to 76.
   - Read: https://nvhlab.com/learn/noise-sources/exhaust-orifice-noise. Above about 500 Hz the rushing gas is louder than the firing tones. Its power grows with about the 4.5th power of its speed. We use far less, or full throttle would only hiss.
-  - Firing distances are those of common engines: cross-plane V8, 45 degree V-twin, even fours and sixes. Pipe lengths, pulse times, knock and levels are our own estimates, tuned by measured spectra.
+  - Firing distances are those of common engines: cross-plane V8, V4 motorbike, even fours and sixes. Pipe lengths, pulse times, knock and levels are our own estimates, tuned by measured spectra.
 - 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
 - 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
 - 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.

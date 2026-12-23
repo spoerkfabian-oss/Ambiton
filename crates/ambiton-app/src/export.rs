@@ -46,7 +46,8 @@ impl Default for Format {
 #[derive(Debug, PartialEq)]
 pub struct Written {
     pub sounds: usize,
-    /// File name of the cue. Missing if none was wanted or the export was cancelled.
+    /// File name of the cue. Missing if none was wanted or the export was cancelled
+    /// before the last sound.
     pub cue: Option<String>,
 }
 
