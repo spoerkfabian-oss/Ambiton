@@ -5,7 +5,6 @@
 //! Preview, playback and export all run the same [`voice::Voice`] code. A patch
 //! rendered twice at the same sample rate is bit-identical.
 
-pub mod cue;
 pub mod dsp;
 pub mod engine;
 pub mod generators;

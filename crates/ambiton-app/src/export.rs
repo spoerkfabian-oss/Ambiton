@@ -1,14 +1,14 @@
 //! Writes sounds as WAV files on a worker thread. Existing files are never
 //! overwritten.
 
-use crate::ungine::content_path;
-use ambiton_core::cue::Cue;
+use crate::profiling;
+use crate::sound_cue::{self, CueSettings};
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{render, render_loop};
 use anyhow::{Context, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufWriter, ErrorKind, Write};
+use std::io::{BufWriter, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -42,6 +42,14 @@ impl Default for Format {
     }
 }
 
+/// What an export has written.
+#[derive(Debug, PartialEq)]
+pub struct Written {
+    pub sounds: usize,
+    /// File name of the cue. Missing if none was wanted or the export was cancelled.
+    pub cue: Option<String>,
+}
+
 #[derive(Default)]
 struct Progress {
     done: AtomicUsize,
@@ -51,30 +59,28 @@ struct Progress {
 pub struct Export {
     progress: Arc<Progress>,
     total: usize,
-    result: Receiver<anyhow::Result<usize>>,
+    result: Receiver<anyhow::Result<Written>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Export {
-    /// Writes each patch to `folder` as `<name>_<number>.wav`. With a `cue`, also
-    /// `<name>.ucue`, which plays them in the Ungine game engine.
+    /// Writes each patch to `folder` as `<name>_<number>.wav`, and on request a
+    /// cue that plays them.
     pub fn start(
         patches: Vec<Patch>,
         folder: PathBuf,
         name: String,
         format: Format,
-        cue: Option<Cue>,
+        cue: Option<CueSettings>,
     ) -> Self {
         let progress = Arc::new(Progress::default());
         let shared = Arc::clone(&progress);
         let total = patches.len();
         let (tx, result) = channel();
         let worker = std::thread::spawn(move || {
+            profiling::register_thread("Export");
             // Fails only if the export was dropped, and then nobody is waiting.
-            let _ = tx.send(match cue {
-                Some(cue) => write_cue(&patches, &folder, &name, format, cue, &shared),
-                None => write_all(&patches, &folder, &name, format, &shared).0,
-            });
+            let _ = tx.send(write(&patches, &folder, &name, format, cue, &shared));
         });
         Self {
             progress,
@@ -84,8 +90,7 @@ impl Export {
         }
     }
 
-    /// Stops after the file that is being written. Finished files stay, except those
-    /// of a cue, which would be useless without it.
+    /// Stops after the file that is being written. Finished files stay.
     pub fn cancel(&self) {
         self.progress.cancel.store(true, Ordering::Relaxed);
     }
@@ -95,8 +100,8 @@ impl Export {
         (self.progress.done.load(Ordering::Relaxed), self.total)
     }
 
-    /// The number of sounds written, once the export has ended. Reports it once.
-    pub fn result(&self) -> Option<anyhow::Result<usize>> {
+    /// What was written, once the export has ended. Reports it once.
+    pub fn result(&self) -> Option<anyhow::Result<Written>> {
         match self.result.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
@@ -125,112 +130,91 @@ pub fn file_name(text: &str) -> String {
             _ => '_',
         })
         .collect();
-    let name = name.trim_matches('_');
-    if name.is_empty() { "sound" } else { name }.to_owned()
+    match name.trim_matches('_') {
+        "" => "sound".into(),
+        name if is_windows_device(name) => format!("{name}_sound"),
+        name => name.into(),
+    }
 }
 
-/// Writes the sounds and then the cue that plays them, or nothing at all.
-fn write_cue(
+/// Windows 10 opens the device even if an ending follows, as in `aux.ucue`.
+fn is_windows_device(name: &str) -> bool {
+    let port = |kind| {
+        name.strip_prefix(kind)
+            .is_some_and(|n: &str| n.len() == 1 && n != "0" && n.parse::<u8>().is_ok())
+    };
+    matches!(name, "con" | "prn" | "aux" | "nul") || port("com") || port("lpt")
+}
+
+fn write(
     patches: &[Patch],
     folder: &Path,
     name: &str,
     format: Format,
-    cue: Cue,
+    cue: Option<CueSettings>,
     progress: &Progress,
-) -> anyhow::Result<usize> {
-    if content_path(folder).is_none() {
-        bail!("the folder is no longer part of an Ungine project");
+) -> anyhow::Result<Written> {
+    if cue.is_some() {
+        sound_cue::check_free(folder, name)?;
     }
-    let path = folder.join(format!("{name}.ucue"));
-    if path.exists() {
-        bail!("{name}.ucue already exists, please choose another name");
+    let sounds = write_sounds(patches, folder, name, format, progress)?;
+    let mut written = Written {
+        sounds: sounds.len(),
+        cue: None,
+    };
+    if let Some(settings) = cue
+        && sounds.len() == patches.len()
+    {
+        sound_cue::write(folder, name, &sounds, settings).with_context(|| {
+            format!("the {} sounds are finished, but not the cue", sounds.len())
+        })?;
+        written.cue = Some(sound_cue::file_for(name));
     }
-    let (result, sounds) = write_all(patches, folder, name, format, progress);
-    let result = result.and_then(|count| {
-        // Also asked for while the last sound was written.
-        if progress.cancel.load(Ordering::Relaxed) || count < patches.len() {
-            return Ok(0);
-        }
-        write_cue_file(&path, &cue, &sounds).map(|()| count)
-    });
-    if matches!(result, Ok(count) if count > 0) {
-        return result;
-    }
-    // Created by this export, so nobody else misses them.
-    let left = sounds.iter().filter(|s| std::fs::remove_file(s).is_err());
-    let left = left.count();
-    if left > 0 {
-        let reason = result.map_or_else(|e| format!("{e:#}"), |_| "cancelled".into());
-        bail!("{reason}. {left} unfinished sounds called {name}_… could not be deleted");
-    }
-    result
+    Ok(written)
 }
 
-fn write_cue_file(path: &Path, cue: &Cue, sounds: &[PathBuf]) -> anyhow::Result<()> {
-    let names: Vec<String> = sounds
-        .iter()
-        .filter_map(|sound| Some(sound.file_name()?.to_string_lossy().into_owned()))
-        .collect();
-    let failed = || format!("could not write {}", path.display());
-    let mut file = File::create_new(path).with_context(failed)?;
-    if let Err(e) = file.write_all(cue.to_json(&names).as_bytes()) {
-        let _ = std::fs::remove_file(path);
-        return Err(e).with_context(failed);
-    }
-    Ok(())
-}
-
-/// Returns how many sounds were written, and in any case the files.
-fn write_all(
-    patches: &[Patch],
-    folder: &Path,
-    name: &str,
-    format: Format,
-    progress: &Progress,
-) -> (anyhow::Result<usize>, Vec<PathBuf>) {
-    let mut written = Vec::new();
-    let result = write_sounds(patches, folder, name, format, progress, &mut written);
-    (result.map(|()| written.len()), written)
-}
-
+/// Returns the names of the new files.
 fn write_sounds(
     patches: &[Patch],
     folder: &Path,
     name: &str,
     format: Format,
     progress: &Progress,
-    written: &mut Vec<PathBuf>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<String>> {
     let mut number = 1;
+    let mut names = Vec::with_capacity(patches.len());
     for patch in patches {
         if progress.cancel.load(Ordering::Relaxed) {
-            return Ok(());
+            break;
         }
+        profiling::zone!("Export sound");
         let rate = format.sample_rate as f32;
         let frames = if patch.category.is_sustained() {
             render_loop(patch, rate, format.loop_seconds)
         } else {
             render(patch, rate)
         };
-        let (file, path) = create_next(folder, name, &mut number)?;
+        let (file, file_name) = create_next(folder, name, &mut number)?;
         if let Err(e) = write_wav(file, &frames, format) {
+            let path = folder.join(file_name);
             // Do not leave half a sound behind.
             let _ = std::fs::remove_file(&path);
             return Err(e).with_context(|| format!("could not write {}", path.display()));
         }
-        written.push(path);
-        progress.done.store(written.len(), Ordering::Relaxed);
+        names.push(file_name);
+        progress.done.store(names.len(), Ordering::Relaxed);
     }
-    Ok(())
+    Ok(names)
 }
 
-/// Creates the file with the next free number, starting at `number`.
-fn create_next(folder: &Path, name: &str, number: &mut u32) -> anyhow::Result<(File, PathBuf)> {
+/// Creates the file with the next free number, starting at `number`. Returns its name too.
+fn create_next(folder: &Path, name: &str, number: &mut u32) -> anyhow::Result<(File, String)> {
     while *number < 100_000 {
-        let path = folder.join(format!("{name}_{number:03}.wav"));
+        let file_name = format!("{name}_{number:03}.wav");
+        let path = folder.join(&file_name);
         *number += 1;
         match File::create_new(&path) {
-            Ok(file) => return Ok((file, path)),
+            Ok(file) => return Ok((file, file_name)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
                 return Err(e).with_context(|| format!("could not create {}", path.display()));
@@ -269,7 +253,6 @@ fn write_wav(file: File, frames: &[[f32; 2]], format: Format) -> anyhow::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ungine::tests::project;
     use ambiton_core::patch::Category;
     use ambiton_core::variation::batch;
     use std::time::Duration;
@@ -290,7 +273,9 @@ mod tests {
     };
 
     fn run(patches: &[Patch], folder: &Path, format: Format) -> anyhow::Result<usize> {
-        write_all(patches, folder, "step", format, &Progress::default()).0
+        let written = write(patches, folder, "step", format, None, &Progress::default())?;
+        assert_eq!(written.cue, None);
+        Ok(written.sounds)
     }
 
     #[test]
@@ -374,8 +359,9 @@ mod tests {
         assert!(format!("{error:#}").contains("step_001.wav"));
         let progress = Progress::default();
         progress.cancel.store(true, Ordering::Relaxed);
-        let written = write_all(&[Patch::default()], &folder, "step", FORMAT, &progress);
-        assert_eq!(written.0.unwrap(), 0);
+        let cue = Some(CueSettings::default());
+        let written = write(&[Patch::default()], &folder, "step", FORMAT, cue, &progress).unwrap();
+        assert_eq!((written.sounds, written.cue), (0, None));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -398,115 +384,30 @@ mod tests {
         std::fs::remove_dir_all(folder).unwrap();
     }
 
-    const CUE: Cue = Cue {
-        volume: (0.9, 1.0),
-        pitch: (0.95, 1.05),
-        priority: 100,
-        max_instances: 4,
-    };
-
-    fn names(folder: &Path) -> Vec<String> {
-        let files = std::fs::read_dir(folder).unwrap();
-        let mut names: Vec<_> = files
-            .map(|f| f.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
-    }
-
     #[test]
-    fn a_cue_lists_exactly_the_sounds_that_were_written() {
-        let (root, folder) = project("cue");
+    fn a_cue_lists_exactly_the_new_sounds_and_is_never_replaced() {
+        let folder = temp("cue");
         std::fs::write(folder.join("step_002.wav"), "mine").unwrap();
         let patches = batch(&Patch::default(), 0.5, 3, 1);
-        let progress = Progress::default();
-        let count = write_cue(&patches, &folder, "step", FORMAT, CUE, &progress).unwrap();
-        assert_eq!(count, 3);
+        let export = |progress: &Progress| {
+            let cue = Some(CueSettings::default());
+            write(&patches, &folder, "step", FORMAT, cue, progress)
+        };
+        let written = export(&Progress::default()).unwrap();
+        assert_eq!((written.sounds, written.cue), (3, Some("step.ucue".into())));
         let text = std::fs::read_to_string(folder.join("step.ucue")).unwrap();
         let cue: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let sounds: Vec<_> = cue["variants"].as_array().unwrap().iter().collect();
-        assert_eq!(sounds.len(), 3);
-        for (variant, name) in sounds.iter().zip(["001", "003", "004"]) {
-            assert_eq!(variant["sound"], format!("step_{name}.wav"));
-            assert!(folder.join(format!("step_{name}.wav")).exists());
-        }
-        assert_eq!(cue["priority"], 100);
+        let sounds: Vec<_> = (0..3).map(|i| &cue["variants"][i]["sound"]).collect();
+        assert_eq!(sounds, ["step_001.wav", "step_003.wav", "step_004.wav"]);
 
-        // The same name again: nothing is replaced and nothing added.
-        let before = names(&folder);
-        let again = write_cue(&patches, &folder, "step", FORMAT, CUE, &progress);
-        assert!(again.unwrap_err().to_string().contains("already exists"));
-        assert_eq!(names(&folder), before);
-        assert_eq!(std::fs::read(folder.join("step_002.wav")).unwrap(), b"mine");
-        let after = std::fs::read_to_string(folder.join("step.ucue")).unwrap();
-        assert_eq!(after, text);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_cancelled_or_misplaced_cue_leaves_nothing_behind() {
-        let (root, folder) = project("cancel-cue");
-        std::fs::write(folder.join("other.wav"), "mine").unwrap();
-        let patches = batch(&Patch::default(), 0.5, 500, 1);
-        let export = Export::start(patches, folder.clone(), "a".into(), FORMAT, Some(CUE));
-        while export.progress().0 == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        export.cancel();
-        let result = loop {
-            if let Some(result) = export.result() {
-                break result;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        assert_eq!(result.unwrap(), 0);
-        assert_eq!(names(&folder), ["other.wav"]);
-
-        std::fs::remove_file(root.join("Game.ungineproj")).unwrap();
-        let progress = Progress::default();
-        let patches = [Patch::default()];
-        assert!(write_cue(&patches, &folder, "a", FORMAT, CUE, &progress).is_err());
-        assert_eq!(names(&folder), ["other.wav"]);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn cancelling_during_the_last_sound_leaves_nothing_behind() {
-        let (root, folder) = project("cancel-last");
-        let patch = Patch {
-            category: Category::Engines,
-            ..Patch::default()
-        };
-        let format = Format {
-            loop_seconds: 30.0,
-            ..FORMAT
-        };
-        let export = Export::start(vec![patch], folder.clone(), "a".into(), format, Some(CUE));
-        // The sound takes far longer than this to compute.
-        std::thread::sleep(Duration::from_millis(10));
-        export.cancel();
-        let result = loop {
-            if let Some(result) = export.result() {
-                break result;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        };
-        assert_eq!(result.unwrap(), 0);
-        assert!(names(&folder).is_empty());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_cue_that_cannot_be_written_leaves_no_sounds_behind() {
-        let (root, folder) = project("broken-cue");
-        // Looks free, but cannot be created.
-        std::os::unix::fs::symlink(folder.join("gone"), folder.join("step.ucue")).unwrap();
-        let patches = batch(&Patch::default(), 0.5, 3, 1);
-        let progress = Progress::default();
-        assert!(write_cue(&patches, &folder, "step", FORMAT, CUE, &progress).is_err());
-        assert_eq!(names(&folder), ["step.ucue"]);
-        std::fs::remove_dir_all(root).unwrap();
+        // Stops before it writes sounds that no cue would use.
+        assert!(export(&Progress::default()).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 5);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("step.ucue")).unwrap(),
+            text
+        );
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -514,5 +415,8 @@ mod tests {
         assert_eq!(file_name("Footstep"), "footstep");
         assert_eq!(file_name("Fly-by / A:B"), "fly_by___a_b");
         assert_eq!(file_name("..."), "sound");
+        assert_eq!(file_name("Aux"), "aux_sound");
+        assert_eq!(file_name("com1"), "com1_sound");
+        assert_eq!(file_name("com10 comet"), "com10_comet");
     }
 }

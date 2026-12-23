@@ -1,11 +1,9 @@
 //! The window for exporting the current sound and its variations.
 
 use crate::app::clock_seed;
-use crate::cue_controls::CueSettings;
 use crate::dialogs::{Answer, Dialog};
-use crate::export::{Depth, Export, Format, file_name};
-use crate::ungine::content_path;
-use ambiton_core::cue::{Cue, cue_batch};
+use crate::export::{Depth, Export, Format, Written, file_name};
+use crate::sound_cue::{self, CueSettings};
 use ambiton_core::patch::Patch;
 use ambiton_core::variation::batch;
 use eframe::egui::{self, Slider};
@@ -13,6 +11,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::path::PathBuf;
 
 const MOST_FILES: usize = 500;
+const MOST_IN_CUE: usize = 64;
+const LONGEST_NAME: usize = 60;
 
 const LONGEST_LOOP_SECONDS: f32 = 60.0;
 const RATES: [(u32, &str); 3] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (96_000, "96 kHz")];
@@ -26,15 +26,18 @@ pub struct ExportSettings {
     format: Format,
     #[serde(serialize_with = "readable_path")]
     folder: Option<PathBuf>,
-    pub cue: CueSettings,
+    /// Also write an Ungine Sound Cue that plays the files.
+    as_cue: bool,
+    /// Number of sounds in a cue. Fewer than one would want as loose files.
+    cue_count: usize,
+    /// Empty means the name of the sound.
+    cue_name: String,
+    cue: CueSettings,
 }
 
 /// JSON cannot hold every path of Linux. Forgetting such a folder is better than
 /// failing to save all settings.
-pub fn readable_path<S: Serializer>(
-    path: &Option<PathBuf>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
+fn readable_path<S: Serializer>(path: &Option<PathBuf>, serializer: S) -> Result<S::Ok, S::Error> {
     path.as_ref()
         .and_then(|path| path.to_str())
         .serialize(serializer)
@@ -47,6 +50,9 @@ impl Default for ExportSettings {
             variation: 40.0,
             format: Format::default(),
             folder: None,
+            as_cue: false,
+            cue_count: 8,
+            cue_name: String::new(),
             cue: CueSettings::default(),
         }
     }
@@ -56,8 +62,10 @@ impl ExportSettings {
     /// Brings values from an edited or damaged file back into range.
     pub fn sanitized(mut self) -> Self {
         self.count = self.count.clamp(1, MOST_FILES);
-        self.variation = self.variation.clamp(0.0, 100.0);
+        self.cue_count = self.cue_count.clamp(1, MOST_IN_CUE);
+        self.cue_name = self.cue_name.chars().take(LONGEST_NAME).collect();
         self.cue = self.cue.sanitized();
+        self.variation = self.variation.clamp(0.0, 100.0);
         self.format.loop_seconds = self.format.loop_seconds.clamp(1.0, LONGEST_LOOP_SECONDS);
         if !RATES
             .iter()
@@ -67,6 +75,23 @@ impl ExportSettings {
         }
         self
     }
+
+    fn files(&self) -> usize {
+        if self.as_cue {
+            self.cue_count
+        } else {
+            self.count
+        }
+    }
+
+    /// What the files are called, without number and ending.
+    fn name(&self, patch: &Patch) -> String {
+        if self.as_cue && !self.cue_name.trim().is_empty() {
+            file_name(&self.cue_name)
+        } else {
+            file_name(patch.variant_name())
+        }
+    }
 }
 
 pub struct ExportWindow {
@@ -75,8 +100,6 @@ pub struct ExportWindow {
     dialog: Option<Dialog>,
     running: Option<Export>,
     message: String,
-    /// Where the chosen folder lies in an Ungine project, if it does.
-    content_path: Option<String>,
 }
 
 impl ExportWindow {
@@ -87,14 +110,12 @@ impl ExportWindow {
             dialog: None,
             running: None,
             message: String::new(),
-            content_path: None,
         }
     }
 
     /// Keeps the last message, which may be an error nobody has seen yet.
     pub fn open(&mut self) {
         self.open = true;
-        self.look_for_project();
     }
 
     pub fn show(&mut self, ctx: &egui::Context, patch: &Patch) {
@@ -122,75 +143,68 @@ impl ExportWindow {
     fn poll(&mut self) {
         match self.dialog.as_ref().map(Dialog::answer) {
             Some(Answer::Chosen(folder)) => {
-                *self.folder_mut() = Some(folder);
+                self.settings.folder = Some(folder);
                 self.dialog = None;
-                self.look_for_project();
             }
             Some(Answer::Cancelled) => self.dialog = None,
             Some(Answer::Open) | None => {}
         }
         if let Some(result) = self.running.as_ref().and_then(Export::result) {
             self.message = match result {
-                Ok(0) => "Cancelled. No files were written.".into(),
-                Ok(count) => format!("Wrote {count} {}.", files(count)),
+                Ok(Written { sounds, cue: None }) => format!("Wrote {sounds} {}.", files(sounds)),
+                Ok(Written {
+                    sounds,
+                    cue: Some(cue),
+                }) => format!("Wrote {cue} with {sounds} {}.", files(sounds)),
                 Err(e) => format!("Export stopped: {e:#}"),
             };
             self.running = None;
         }
     }
 
-    /// The folder that the current kind of export writes to.
-    fn folder_mut(&mut self) -> &mut Option<PathBuf> {
-        if self.settings.cue.enabled {
-            &mut self.settings.cue.folder
-        } else {
-            &mut self.settings.folder
-        }
-    }
-
-    fn look_for_project(&mut self) {
-        let folder = self.settings.cue.folder.as_deref();
-        self.content_path = folder.and_then(content_path);
-    }
-
     fn controls(&mut self, ui: &mut egui::Ui, patch: &Patch) {
-        let is_loop = patch.category.is_sustained();
-        let as_cue = self.settings.cue.enabled;
-        let choice = egui::Checkbox::new(
-            &mut self.settings.cue.enabled,
-            "Export as Ungine Sound Cue (.ucue)",
-        );
-        let choice = ui
-            .add_enabled(self.dialog.is_none(), choice)
-            .on_hover_text("One file for the game engine that plays the variations by chance");
-        if choice.changed() {
-            self.message.clear();
-        }
-        ui.add_space(6.0);
         egui::Grid::new("export settings")
             .num_columns(2)
             .spacing([16.0, 10.0])
             .show(ui, |ui| {
-                let count = if as_cue {
-                    self.settings.cue.show(ui, patch);
-                    self.settings.cue.count
-                } else {
-                    ui.label("Files");
-                    ui.add(Slider::new(&mut self.settings.count, 1..=MOST_FILES).logarithmic(true));
+                let settings = &mut self.settings;
+                ui.label("Type");
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut settings.as_cue, false, "WAV files");
+                    ui.selectable_value(&mut settings.as_cue, true, "Ungine Sound Cue")
+                        .on_hover_text("WAV files and a .ucue that plays one of them at random");
+                });
+                ui.end_row();
+
+                if settings.as_cue {
+                    ui.label("Name");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut settings.cue_name)
+                            .hint_text(file_name(patch.variant_name()))
+                            .char_limit(LONGEST_NAME),
+                    );
                     ui.end_row();
-                    self.settings.count
+                }
+
+                ui.label("Files");
+                let count = if settings.as_cue {
+                    Slider::new(&mut settings.cue_count, 1..=MOST_IN_CUE)
+                } else {
+                    Slider::new(&mut settings.count, 1..=MOST_FILES)
                 };
+                ui.add(count.logarithmic(true));
+                ui.end_row();
 
                 ui.label("Variation");
                 ui.add_enabled(
-                    count > 1,
+                    self.settings.files() > 1,
                     Slider::new(&mut self.settings.variation, 0.0..=100.0)
                         .fixed_decimals(0)
                         .suffix("%"),
                 );
                 ui.end_row();
 
-                if is_loop {
+                if patch.category.is_sustained() {
                     ui.label("Length");
                     ui.add(
                         Slider::new(
@@ -227,29 +241,34 @@ impl ExportWindow {
                 ui.horizontal(|ui| {
                     let choose = egui::Button::new("Choose…");
                     if ui.add_enabled(self.dialog.is_none(), choose).clicked() {
-                        self.dialog = Some(Dialog::folder(self.folder_mut().as_deref()));
+                        self.dialog = Some(Dialog::folder(self.settings.folder.as_deref()));
                     }
-                    let text = match self.folder_mut() {
+                    let text = match &self.settings.folder {
                         Some(folder) => folder.display().to_string(),
                         None => "not chosen yet".into(),
-                    };
-                    let text = match &self.content_path {
-                        Some(path) if as_cue => path.clone(),
-                        _ => text,
                     };
                     ui.add(egui::Label::new(text).truncate());
                 });
                 ui.end_row();
+
+                if self.settings.as_cue {
+                    cue_controls(ui, &mut self.settings.cue);
+                }
             });
-        if as_cue {
-            ui.weak(self.settings.cue.explanation(patch));
-            return;
-        }
         ui.weak(
             "The first file is the current sound, the others are new variations \
              each time. \
              Existing files are kept.",
         );
+        if self.settings.as_cue
+            && let Some(folder) = &self.settings.folder
+            && !sound_cue::is_in_content(folder)
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "This folder is not inside the Content folder of an Ungine project.",
+            );
+        }
     }
 
     fn actions(&mut self, ui: &mut egui::Ui, patch: &Patch) {
@@ -264,68 +283,64 @@ impl ExportWindow {
             }
             return;
         }
-        let (text, problem) = self.button(patch);
+        let count = self.settings.files();
+        let name = self.settings.name(patch);
+        let text = if self.settings.as_cue {
+            format!("Export {}", sound_cue::file_for(&name))
+        } else {
+            format!("Export {count} {}", files(count))
+        };
         let button = egui::Button::new(egui::RichText::new(text).size(16.0));
-        if ui.add_enabled(problem.is_none(), button).clicked() {
-            self.start(patch);
-        }
-        if let Some(problem) = problem {
-            ui.colored_label(ui.visuals().warn_fg_color, problem);
+        let clicked = ui
+            .add_enabled(self.settings.folder.is_some(), button)
+            .on_disabled_hover_text("Choose a folder first")
+            .clicked();
+        if clicked && let Some(folder) = &self.settings.folder {
+            self.message.clear();
+            self.running = Some(Export::start(
+                batch(patch, self.settings.variation / 100.0, count, clock_seed()),
+                folder.clone(),
+                name,
+                self.settings.format,
+                self.settings.as_cue.then_some(self.settings.cue),
+            ));
         }
         if !self.message.is_empty() {
             ui.label(&self.message);
         }
     }
+}
 
-    /// The text of the export button, and what is still missing.
-    fn button(&self, patch: &Patch) -> (String, Option<&'static str>) {
-        if !self.settings.cue.enabled {
-            let count = self.settings.count;
-            let problem = self.settings.folder.is_none();
-            let text = format!("Export {count} {}", files(count));
-            return (text, problem.then_some("Choose a folder first."));
-        }
-        let name = self.settings.cue.file_name(patch);
-        let problem = if name.is_none() {
-            Some("Please choose another name.")
-        } else if self.settings.cue.folder.is_none() {
-            Some("Choose a folder inside the Content folder of your Ungine project.")
-        } else if self.content_path.is_none() {
-            Some("This folder is not inside the Content folder of an Ungine project.")
-        } else {
-            None
-        };
-        let name = name.unwrap_or_else(|| "cue".into());
-        (format!("Export {name}.ucue"), problem)
-    }
-
-    fn start(&mut self, patch: &Patch) {
-        let settings = &self.settings;
-        let amount = settings.variation / 100.0;
-        let export = if settings.cue.enabled {
-            let (Some(folder), Some(name)) =
-                (settings.cue.folder.clone(), settings.cue.file_name(patch))
-            else {
-                return;
-            };
-            let cue = Cue::new(
-                patch.category,
-                settings.cue.priority,
-                settings.cue.max_instances,
-            );
-            let patches = cue_batch(patch, amount, settings.cue.count, clock_seed());
-            Export::start(patches, folder, name, settings.format, Some(cue))
-        } else {
-            let Some(folder) = settings.folder.clone() else {
-                return;
-            };
-            let patches = batch(patch, amount, settings.count, clock_seed());
-            let name = file_name(patch.variant_name());
-            Export::start(patches, folder, name, settings.format, None)
-        };
-        self.message.clear();
-        self.running = Some(export);
-    }
+/// How the game plays the sounds of a cue.
+fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings) {
+    let spread = |value| {
+        Slider::new(value, 0.0..=sound_cue::LARGEST_SPREAD_PERCENT)
+            .fixed_decimals(0)
+            .suffix("%")
+    };
+    ui.label("Random volume");
+    ui.add(spread(&mut cue.volume_spread))
+        .on_hover_text("How much quieter the game may play a sound");
+    ui.end_row();
+    ui.label("Random pitch");
+    ui.add(spread(&mut cue.pitch_spread))
+        .on_hover_text("How much higher or lower the game may play a sound");
+    ui.end_row();
+    ui.label("Priority");
+    ui.add(Slider::new(&mut cue.priority, 0..=255))
+        .on_hover_text("When too many sounds play, the lowest numbers stop first");
+    ui.end_row();
+    ui.label("At once");
+    ui.add(
+        Slider::new(&mut cue.instances, 0..=sound_cue::MOST_INSTANCES).custom_formatter(
+            |count, _| match count {
+                0.0 => "no limit".into(),
+                _ => format!("{count:.0}"),
+            },
+        ),
+    )
+    .on_hover_text("How often this cue may sound at the same time");
+    ui.end_row();
 }
 
 fn files(count: usize) -> &'static str {

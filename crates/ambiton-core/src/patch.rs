@@ -72,7 +72,7 @@ impl Category {
             Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
             Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
             Self::SciFi => &["Laser", "Blaster", "Charge", "Zap", "Teleport"],
-            Self::Ambience => &["Wind"],
+            Self::Ambience => &["Wind", "Howl", "Rain", "Fire", "Cave"],
             Self::Engines => &["Car", "V8", "Truck", "Motorbike", "Superbike", "Rumble"],
         }
     }

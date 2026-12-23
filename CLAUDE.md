@@ -42,7 +42,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 3. Run the shared checks of `tests/common/mod.rs` on the new category, as `tests/oneshots.rs` does.
 4. Tick it off in `ROADMAP.md`.
 
-Sustained generators (Ambience, Engines) offer `tune(&Patch)` instead of `is_finished`, never end by themselves, and are checked by `tests/sustained.rs`. `generators/wind.rs` is the example. One with a rhythm or slow gusts also needs `fit_loop`, see `generators/motor.rs`. `Param::Decay` is their "Motion" slider.
+Sustained generators (Ambience, Engines) offer `tune(&Patch)` instead of `is_finished`, never end by themselves, and are checked by `tests/sustained.rs`. `generators/ambience/wind.rs` is the example. One with a rhythm also needs `fit_loop`, see `generators/motor.rs`. `Param::Decay` is their "Motion" slider.
 
 ## Agents
 
@@ -56,7 +56,7 @@ From `spoerkfabian-oss/ClaudeCode_Agents_Coding`, installed in `.claude/`. Chang
 ## Updates
 
 - Every push to `main` publishes release `build-<run number>` through `release.yml`, and installed copies offer it. Only merge what users should get.
-- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names, `/opt/ambiton` and `build.txt`, which the launcher reads. Change them together.
+- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names and `/opt/ambiton`. Change them together.
 - The updater only installs files from this repository's releases whose SHA-256 matches the one GitHub publishes. Keep it that way.
 
 ## Build and test checklist

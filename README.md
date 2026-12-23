@@ -2,7 +2,7 @@
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
 
-**Status:** Footsteps / Impacts, Whooshes, UI sounds, Sci-Fi / Lasers, Wind and Engines / Rumbles work, with randomize, WAV, batch and Ungine Sound Cue export, and presets. What is next: [ROADMAP.md](ROADMAP.md).
+**Status:** Footsteps / Impacts, Whooshes, UI sounds, Sci-Fi / Lasers, Wind / Ambience and Engines / Rumbles work, with randomize, WAV and batch export, and presets. What is next: [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -32,8 +32,8 @@ cargo run --release
 - **Wind / Ambience** and **Engines / Rumbles** play until you press Space again, and follow the sliders while they play. They are exported as seamless loops.
 - For engines, Pitch is the speed, Intensity the load, Size the size of the engine and Motion how unevenly it runs. For Rumble, Motion sets the swells.
 - **Export** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
-- **Export as Ungine Sound Cue** writes the variations and a `.ucue` file into the `Content` folder of an Ungine project. The game then plays another variation each time, with slightly different volume and pitch. Drag the cue into the level like any sound.
-- **Presets** are small JSON files you can share.
+- **Export as Ungine Sound Cue** writes variations and a `.ucue` file into a folder inside `Content` of an Ungine project. The game then plays one of them at random, with slightly different volume and pitch.
+- **Presets** are small `.ambiton` files you can share. After installing with the setup or a Linux package, a double-click opens them. Older `.json` presets still load.
 
 ### Install your own build
 
@@ -44,6 +44,16 @@ cargo build --release
 scripts/make-linux-packages.sh 0
 sudo apt install ./target/packages/Ambiton-linux-amd64.deb
 ```
+
+## Find stutters with Timesaver
+
+This records how long audio blocks, window frames, previews and exports take:
+
+```
+cargo run --release --features profiling -- --profile ambiton.trace
+```
+
+Use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
 
 ## License
 

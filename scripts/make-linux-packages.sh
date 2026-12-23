@@ -15,16 +15,15 @@ out="target/packages"
 work="$PWD/target/linux-pkg"
 rm -rf "$work" "$out"
 mkdir -p "$out" "$work"
-# Tells the launcher which build is installed.
-echo "$build" > "$work/build.txt"
 
 stage() {
     local dest="$1"
     install -Dm755 -s target/release/ambiton "$dest/opt/ambiton/ambiton"
-    install -Dm644 "$work/build.txt" "$dest/opt/ambiton/build.txt"
+    echo "$build" > "$dest/opt/ambiton/build.txt"
     mkdir -p "$dest/usr/bin"
     ln -s /opt/ambiton/ambiton "$dest/usr/bin/ambiton"
     install -Dm644 packaging/linux/ambiton.desktop "$dest/usr/share/applications/ambiton.desktop"
+    install -Dm644 packaging/linux/ambiton-mime.xml "$dest/usr/share/mime/packages/ambiton.xml"
     install -Dm644 packaging/linux/ambiton.metainfo.xml \
         "$dest/usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml"
     install -Dm644 crates/ambiton-app/assets/icon-256.png \
@@ -32,8 +31,9 @@ stage() {
     install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE
 }
 
-# Refresh the menu and icon caches after installing or removing.
+# Refresh the menu, file type and icon caches after installing or removing.
 caches='command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+command -v update-mime-database >/dev/null && update-mime-database /usr/share/mime || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true'
 
 deb="$work/deb"
@@ -61,7 +61,8 @@ dpkg-deb -Zxz --root-owner-group --build "$deb" "$out/Ambiton-linux-amd64.deb"
 
 port="$work/Ambiton"
 install -Dm755 -s target/release/ambiton "$port/ambiton"
-cp LICENSE-MIT LICENSE-APACHE "$work/build.txt" "$port/"
+cp LICENSE-MIT LICENSE-APACHE "$port/"
+echo "$build" > "$port/build.txt"
 tar -czf "$out/Ambiton-linux-x86_64.tar.gz" -C "$work" Ambiton
 
 if ! command -v rpmbuild >/dev/null; then
@@ -99,6 +100,7 @@ $caches
 /opt/ambiton
 /usr/bin/ambiton
 /usr/share/applications/ambiton.desktop
+/usr/share/mime/packages/ambiton.xml
 /usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml
 /usr/share/icons/hicolor/256x256/apps/ambiton.png
 %doc /usr/share/doc/ambiton

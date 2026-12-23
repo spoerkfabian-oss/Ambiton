@@ -22,7 +22,6 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 - [x] Randomize button that draws from curated ranges
 - [x] WAV export, 16 and 24 bit, stereo or mono
 - [x] Batch export of N variations to a folder, with progress, cancel and no silent overwriting
-- [x] Export as Ungine Sound Cue (`.ucue`): variations and the file that plays them by chance
 - [x] JSON presets with a version field and validation on load
 - [x] Spectrum preview
 
@@ -35,8 +34,8 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 ### Phase 4: Sustained generators
 
 - [x] Smoothed live macros and note-off
-- [ ] Wind / Ambience
-- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Superbike, Rumble (the faster V8 waits for the owner's listening test)
+- [x] Wind / Ambience: Wind, Howl, Rain, Fire, Cave
+- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Superbike, Rumble
 - [x] Seamless loop export
 
 This completes the MVP.
@@ -46,6 +45,10 @@ This completes the MVP.
 - [x] Undo / redo
 - [x] Audio device and buffer size selection
 - [x] Remember settings between starts
+- [x] Export as Ungine Sound Cue
+- [x] Open presets by double-click, with an extension of their own
+- [x] Record traces for the Timesaver profiler
+- [ ] Send them live, once Timesaver can receive them
 - [ ] A/B compare, factory presets
 - [ ] Oversampled saturation
 - [x] License: MIT OR Apache-2.0

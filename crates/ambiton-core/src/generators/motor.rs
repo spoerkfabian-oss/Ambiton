@@ -367,12 +367,10 @@ mod tests {
         let truck = above(1_500.0, &Design::TRUCK, &patch);
         let no_clatter = above(1_500.0, &NO_CLATTER, &patch);
         let no_block = above(1_500.0, &NO_BLOCK, &patch);
-        println!("{truck} {no_clatter} {no_block}");
         assert!(truck > no_clatter + 0.3 && no_clatter > no_block + 0.3);
         patch.set(Param::Pitch, 1.0);
         let superbike = above(3_000.0, &Design::SUPERBIKE, &patch);
         let no_flap = above(3_000.0, &NO_FLAP, &patch);
-        println!("{superbike} {no_flap}");
         assert!(superbike > no_flap + 2.0);
     }
 
@@ -391,7 +389,6 @@ mod tests {
             change += (a - b).powi(2);
             sum += b * b;
         }
-        println!("{}", change / sum);
         assert!(change > 0.02 * sum);
     }
 

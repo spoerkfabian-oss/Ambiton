@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod args;
 mod audio;
 mod audio_window;
-mod cue_controls;
 mod dialogs;
 mod drawing;
 mod export;
@@ -11,9 +11,13 @@ mod export_window;
 mod history;
 mod presets;
 mod preview;
+mod profiling;
 mod settings;
-mod ungine;
+mod sound_cue;
 mod update;
+
+use args::Args;
+use profiling::Recording;
 
 /// Debug builds abort if the audio callback touches the heap.
 #[cfg(debug_assertions)]
@@ -25,7 +29,10 @@ fn icon() -> eframe::egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")).unwrap_or_default()
 }
 
-fn main() -> eframe::Result {
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse(std::env::args_os().skip(1))?;
+    let recording = args.profile.as_deref().map(Recording::start).transpose()?;
+    profiling::register_thread("Window");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ambiton")
@@ -38,6 +45,8 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "ambiton",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, args.preset)))),
     )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    recording.map_or(Ok(()), Recording::finish)
 }

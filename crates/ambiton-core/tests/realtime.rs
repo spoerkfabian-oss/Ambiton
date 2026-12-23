@@ -140,8 +140,16 @@ fn the_engine_fits_on_a_small_stack() {
     let run = || {
         let (mut control, engine) = engine(SR, 1.0);
         let mut callback = Box::new(engine);
-        control.play(Patch::default());
-        callback.process(&mut [[0.0; 2]; 64]);
+        for category in Category::ALL {
+            for variant in 0..category.variants().len() as u8 {
+                assert!(control.play(Patch {
+                    category,
+                    variant,
+                    ..Patch::default()
+                }));
+                callback.process(&mut [[0.0; 2]; 64]);
+            }
+        }
     };
     let thread = std::thread::Builder::new().stack_size(256 * 1024);
     thread.spawn(run).unwrap().join().unwrap();
