@@ -4,7 +4,7 @@
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
 use crate::generators::laser::Laser;
-use crate::generators::stone::Stone;
+use crate::generators::stone::{Kind, Stone};
 use crate::generators::ui::Ui;
 use crate::generators::whoosh::Whoosh;
 use crate::patch::{Category, Patch};
@@ -35,8 +35,9 @@ impl Voice {
                 0 => Generator::Footstep(Footstep::new(patch, sample_rate)),
                 1 => Generator::Impact(Impact::new(&Material::WOOD, patch, sample_rate)),
                 2 => Generator::Impact(Impact::new(&Material::METAL, patch, sample_rate)),
-                3 => Generator::Stone(Stone::new(patch, sample_rate)),
-                _ => Generator::Impact(Impact::new(&Material::GLASS, patch, sample_rate)),
+                3 => Generator::Stone(Stone::new(&Kind::FLINT, patch, sample_rate)),
+                4 => Generator::Impact(Impact::new(&Material::GLASS, patch, sample_rate)),
+                _ => Generator::Stone(Stone::new(&Kind::RUBBLE, patch, sample_rate)),
             },
             Category::Whooshes => Generator::Whoosh(Whoosh::new(patch, sample_rate)),
             Category::Ui => Generator::Ui(Ui::new(patch, sample_rate)),

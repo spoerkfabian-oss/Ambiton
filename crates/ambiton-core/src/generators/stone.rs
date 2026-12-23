@@ -1,35 +1,175 @@
-//! Two stones knocked together.
+//! Stones knocked together.
 //!
-//! Stone barely rings. What we hear is one hard contact, which lasts a fraction
-//! of a millisecond, a few milliseconds of dense resonance, and two much weaker
-//! touches afterwards. Touches that follow closely on each other merge
-//! into the sound of dragging, resonances around 1 kHz turn it into wood, and a
-//! low thud into a game punch.
+//! A compact stone hardly rings: its own tones lie mostly above hearing. What we
+//! hear is the pressure pulse of two bodies that stop suddenly, higher for small
+//! stones than for large ones, and the crushing of the points that touch. Tones
+//! that ring around 1 kHz turn stone into wood at once (see `NOTES.md`).
 
-use crate::dsp::{Rng, Svf, lerp, octaves};
+use crate::dsp::{Rng, Svf, flush, lerp, octaves};
 use crate::patch::{Param, Patch};
-use crate::strike::{Body, Contact, Echoes, LAST_ECHO_SECONDS, db, fade_seconds, limit};
+use crate::strike::{Body, Contact, Echoes, LAST_ECHO_SECONDS, db, limit};
+use std::f32::consts::{PI, TAU};
 
-/// Modes inside the stones, spread evenly in pitch.
-const MODES: usize = 14;
-/// First hit, the touches after it and the chips that fall off.
-const HITS: usize = 1 + BOUNCES + CHIPS;
-const BOUNCES: usize = 2;
-const CHIPS: usize = 4;
-/// Chips break off only above this Grit.
-const CHIP_GRIT: f32 = 0.6;
-/// Resonances below this sound like wood, so they are weaker and shorter.
-const WOODY_HZ: f32 = 1_500.0;
-/// The middle of the Size slider is the stone the owner liked best.
-const SIZE_OFFSET: f32 = 0.25;
-/// Keeps the grain of the contact apart from the other random details.
-const GRAIN_STREAM: u64 = 0x4752_4149;
+const SPEED_OF_SOUND: f32 = 343.0;
+const RINGS: usize = 7;
+/// Most times the stones touch within one hit.
+const TOUCHES: usize = 3;
+const CHIPS: usize = 7;
 const FADE_OUT_SECONDS: f32 = 0.01;
 
+/// What tells the two kinds of stone apart. Values are for the default sliders.
+pub struct Kind {
+    /// Of the larger stone, in metres.
+    radius: f32,
+    contact_seconds: f32,
+    /// How often the uneven surfaces touch within one hit, and how far apart.
+    touches: usize,
+    touch_gap: f32,
+    crush_level: f32,
+    crush_attack: f32,
+    crush_seconds: f32,
+    /// Lowest and highest tone of a stone hard and thin enough to ring a little.
+    ring_hz: (f32, f32),
+    ring_level: f32,
+    chip_level: f32,
+    level: f32,
+}
+
+impl Kind {
+    /// Hard flint: bright and dry, with a trace of a very high ring.
+    pub const FLINT: Self = Self {
+        radius: 0.037,
+        contact_seconds: 0.000_15,
+        touches: 1,
+        touch_gap: 0.0,
+        crush_level: 0.5,
+        crush_attack: 0.000_15,
+        crush_seconds: 0.0013,
+        ring_hz: (4_300.0, 9_500.0),
+        ring_level: 0.3,
+        chip_level: 0.0,
+        level: 1.0,
+    };
+    /// Uneven stones that land softly and lose a few chips.
+    pub const RUBBLE: Self = Self {
+        radius: 0.022,
+        contact_seconds: 0.000_45,
+        touches: 3,
+        touch_gap: 0.0018,
+        crush_level: 0.5,
+        crush_attack: 0.001,
+        crush_seconds: 0.005,
+        ring_hz: (4_300.0, 9_500.0),
+        ring_level: 0.0,
+        chip_level: 0.2,
+        level: 1.5,
+    };
+}
+
+/// One pair of stones meeting: the pressure pulse and the crushing.
+struct Knock {
+    contact: Contact,
+    /// Brings the peak of the contact force to 1, however long it lasts.
+    force_gain: f32,
+    /// Both stones and a protruding corner, as band-passes around their size.
+    bodies: [Svf; 3],
+    /// Rise and fall of the crushing, as decaying exponentials.
+    rise: f32,
+    fall: f32,
+    rise_coef: f32,
+    fall_coef: f32,
+    crush_edges: (Svf, Svf),
+    crush_level: f32,
+    pan: f32,
+}
+
+/// Loudness of the bodies. They move in opposite directions, hence the signs.
+const BODY_GAINS: [f32; 3] = [1.0, -0.8, 0.5];
+const BODY_Q: f32 = 0.75;
+
+impl Knock {
+    fn silent(sample_rate: f32) -> Self {
+        let any = Svf::new(1_000.0, BODY_Q, sample_rate);
+        Self {
+            contact: Contact::default(),
+            force_gain: 0.0,
+            bodies: [any.clone(), any.clone(), any.clone()],
+            rise: 0.0,
+            fall: 0.0,
+            rise_coef: 0.0,
+            fall_coef: 0.0,
+            crush_edges: (any.clone(), any),
+            crush_level: 0.0,
+            pan: 0.0,
+        }
+    }
+
+    /// Prepares a knock without starting it. `crush` is the level, attack and
+    /// length of the crushing.
+    fn new(rng: &mut Rng, radius: f32, crush: [f32; 3], pan: f32, sample_rate: f32) -> Self {
+        // An accelerated ball radiates mostly around this frequency.
+        let hz = |radius: f32| 1.414 * SPEED_OF_SOUND / (TAU * radius);
+        let second = lerp(0.55, 0.75, rng.unipolar());
+        let corner = lerp(0.3, 0.4, rng.unipolar());
+        let [level, attack, seconds] = crush;
+        let coef = |seconds: f32| (-1.0 / (seconds.max(1.0e-5) * sample_rate)).exp();
+        Self {
+            bodies: [1.0, second, corner]
+                .map(|part| Svf::new(hz(radius * part), BODY_Q, sample_rate)),
+            rise_coef: coef(attack),
+            fall_coef: coef(seconds),
+            crush_edges: (
+                Svf::new(1_700.0 * (0.035 / radius).sqrt(), 0.7, sample_rate),
+                Svf::new(8_500.0, 0.5, sample_rate),
+            ),
+            // White noise leaves less in the audible band at higher rates.
+            crush_level: level * (sample_rate / 48_000.0).sqrt(),
+            pan,
+            ..Self::silent(sample_rate)
+        }
+    }
+
+    fn touch(&mut self, seconds: f32, strength: f32, sample_rate: f32) {
+        self.contact = Contact::new(seconds, strength, sample_rate);
+        self.force_gain = 0.5 * (seconds * sample_rate).max(3.0);
+    }
+
+    fn crush(&mut self, strength: f32) {
+        self.rise = strength;
+        self.fall = strength;
+    }
+
+    /// The force of the contact with an area of 1, and the sound per channel.
+    #[inline]
+    fn process(&mut self, noise: f32) -> (f32, [f32; 2]) {
+        let (force, _) = self.contact.next_force();
+        let push = force * self.force_gain;
+        let mut sound = 0.0;
+        for (body, gain) in self.bodies.iter_mut().zip(BODY_GAINS) {
+            sound += gain / BODY_Q * body.process(push).band;
+        }
+        self.rise = flush(self.rise * self.rise_coef);
+        self.fall = flush(self.fall * self.fall_coef);
+        let (low_edge, high_edge) = &mut self.crush_edges;
+        let crushing = noise * (self.fall - self.rise).max(0.0) * self.crush_level;
+        sound += high_edge.process(low_edge.process(crushing).high).low;
+        (force, [sound * (1.0 - self.pan), sound * (1.0 + self.pan)])
+    }
+}
+
 #[derive(Clone, Copy, Default)]
-struct Hit {
+struct Touch {
     at: u32,
     strength: f32,
+    seconds: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Chip {
+    at: u32,
+    strength: f32,
+    radius: f32,
+    pan: f32,
 }
 
 pub struct Stone {
@@ -38,100 +178,102 @@ pub struct Stone {
     fade_out: f32,
     sample_rate: f32,
     rng: Rng,
-    grain_rng: Rng,
-    /// How rough the surfaces are where they touch.
-    grain: f32,
-    body: Body<MODES>,
-    contact: Contact,
-    contact_seconds: f32,
-    /// In order of time.
-    hits: [Hit; HITS],
-    next_hit: usize,
-    click_cut: Svf,
-    click_pan: [f32; 2],
+    main: Knock,
+    touches: [Touch; TOUCHES],
+    next_touch: usize,
+    ring: Body<RINGS>,
+    /// Chips are over long before the next one falls, so they share a knock.
+    chip: Knock,
+    chips: [Chip; CHIPS],
+    next_chip: usize,
     echoes: Echoes,
     level: f32,
 }
 
 impl Stone {
-    pub fn new(patch: &Patch, sample_rate: f32) -> Self {
+    pub fn new(kind: &Kind, patch: &Patch, sample_rate: f32) -> Self {
         let pitch = patch.get(Param::Pitch);
-        let size = patch.get(Param::Size) + SIZE_OFFSET;
+        let size = patch.get(Param::Size);
         let decay = patch.get(Param::Decay);
         let grit = patch.get(Param::Grit);
         let intensity = patch.get(Param::Intensity);
         let mut rng = Rng::new(patch.seed);
 
-        let tone = octaves(pitch, 1.8) * octaves(size, -1.6);
-        let ring = octaves(decay, 2.0) * octaves(size, 0.8);
+        let tone = octaves(pitch, 1.8) * octaves(size, -1.8);
+        let long = octaves(decay, 2.4) * octaves(size, 0.8);
+        // Harder hits and smaller stones touch for a shorter time. The default
+        // Intensity is 0.7.
+        let force = intensity - 0.7;
+        let softness = (-1.6 * force).exp2() / tone.powf(0.75);
 
-        let mut body = Body::silent();
-        for i in 0..MODES {
-            let x = (i as f32 + rng.unipolar()) / MODES as f32;
-            // From 1 to 9 kHz, strongest in the middle.
-            let hz = 1_000.0 * 9.0_f32.powf(x) * tone;
-            let woody = (WOODY_HZ / hz).log2().max(0.0);
-            let level = -10.0 * (2.0 * x - 1.0).powi(2) - 9.0 * woody + 4.0 * rng.bipolar();
-            let seconds = fade_seconds(hz / tone, 45.0, 0.006) * ring * (hz / WOODY_HZ).min(1.0);
-            body.set(
-                i,
-                hz,
-                seconds,
-                0.42 * db(level),
-                0.5 * rng.bipolar(),
-                sample_rate,
-            );
-        }
-        body.move_strike_point(&mut rng);
+        let crush = [
+            kind.crush_level * lerp(0.4, 1.9, grit) * (1.0 + 0.6 * force),
+            kind.crush_attack * softness,
+            kind.crush_seconds * long * octaves(grit + 0.1, 1.0),
+        ];
+        let pan = 0.15 * rng.bipolar();
+        let main = Knock::new(&mut rng, kind.radius / tone, crush, pan, sample_rate);
 
-        let mut hits = [Hit::default(); HITS];
-        hits[0].strength = 1.0;
-        // Each later touch is far enough from the one before to be heard on its
-        // own, and much weaker.
+        let mut touches = [Touch::default(); TOUCHES];
         let mut at = 0.0;
-        for (i, hit) in hits.iter_mut().enumerate().skip(1).take(BOUNCES) {
-            let gap = lerp(0.022, 0.034, rng.unipolar()) * (1.0 - 0.3 * (i - 1) as f32);
-            at += gap * ring.sqrt();
-            *hit = Hit {
+        // The first touch is a light one if others follow.
+        let weights = if kind.touches > 1 {
+            [0.55, 1.0, 0.6]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        for (touch, weight) in touches.iter_mut().zip(weights) {
+            *touch = Touch {
                 at: (at * sample_rate) as u32,
-                strength: db(-5.0 - 8.0 * i as f32 + 2.0 * rng.bipolar()),
+                strength: weight * lerp(0.85, 1.15, rng.unipolar()),
+                seconds: kind.contact_seconds * softness * lerp(0.8, 1.25, rng.unipolar()),
             };
+            at += kind.touch_gap * softness * lerp(0.5, 1.5, rng.unipolar());
         }
-        let bounces_end = at;
-        // Chips fall one by one.
-        let chips = ((grit - CHIP_GRIT) / (1.0 - CHIP_GRIT)).max(0.0);
-        for hit in hits.iter_mut().skip(1 + BOUNCES) {
-            at += lerp(0.022, 0.05, rng.unipolar()) * ring.sqrt();
-            *hit = Hit {
-                at: (at * sample_rate) as u32,
-                strength: chips * db(-14.0 - 8.0 * rng.unipolar()),
-            };
-        }
-        let last_hit = if chips > 0.0 { at } else { bounces_end };
-        // Seven fade times are 60 dB.
-        let end = last_hit + 7.0 * 0.006 * ring + LAST_ECHO_SECONDS + FADE_OUT_SECONDS;
 
-        // Harder hits are shorter and therefore brighter.
-        let contact_seconds =
-            lerp(0.00042, 0.00013, intensity) * octaves(size, 1.0) / octaves(pitch, 0.8);
-        let pan = 0.2 * rng.bipolar();
+        let mut ring = Body::silent();
+        let (low, high) = kind.ring_hz;
+        for i in 0..RINGS {
+            let x = i as f32 / (RINGS - 1) as f32;
+            let hz = low * (high / low).powf(x) * lerp(0.93, 1.07, rng.unipolar()) * tone;
+            let seconds = 110.0 / (PI * hz) * long;
+            let gain = kind.ring_level * lerp(0.3, 1.0, rng.unipolar());
+            ring.set(i, hz, seconds, gain, 0.6 * rng.bipolar(), sample_rate);
+        }
+
+        let mut chips = [Chip::default(); CHIPS];
+        let mut at = 0.035 * long.sqrt();
+        for (i, chip) in chips.iter_mut().enumerate() {
+            // Mostly close together, now and then a longer gap.
+            let gap = 0.008 - 0.022 * (1.0 - 0.95 * rng.unipolar()).ln();
+            at += gap * long.sqrt();
+            let quieter = db(-1.7 * i as f32 - 6.0 * rng.unipolar());
+            *chip = Chip {
+                at: (at * sample_rate) as u32,
+                strength: kind.chip_level * lerp(0.4, 1.9, grit) * quieter,
+                radius: lerp(0.008, 0.016, rng.unipolar()) / tone,
+                pan: 0.6 * rng.bipolar(),
+            };
+        }
+        let last = if kind.chip_level > 0.0 { at } else { 0.0 };
+        // Seven fade times are 60 dB.
+        let tail = 7.0 * (crush[2] + crush[1]).max(0.005 * long);
+        let end = last + tail + LAST_ECHO_SECONDS + FADE_OUT_SECONDS;
+
         Self {
             position: 0,
             length: (end * sample_rate) as u32,
             fade_out: FADE_OUT_SECONDS * sample_rate,
             sample_rate,
-            grain_rng: Rng::new(patch.seed ^ GRAIN_STREAM),
-            // White noise leaves less in the audible band at higher rates.
-            grain: 1.5 * grit * (sample_rate / 48_000.0).sqrt(),
-            body,
-            contact: Contact::default(),
-            contact_seconds,
-            hits,
-            next_hit: 0,
-            click_cut: Svf::new(900.0 * tone, 0.7, sample_rate),
-            click_pan: [1.0 - pan, 1.0 + pan],
+            main,
+            touches,
+            next_touch: 0,
+            ring,
+            chip: Knock::silent(sample_rate),
+            chips,
+            next_chip: 0,
             echoes: Echoes::new(&mut rng, sample_rate),
-            level: lerp(0.4, 1.1, intensity),
+            level: kind.level * lerp(0.55, 1.19, intensity),
             rng,
         }
     }
@@ -145,28 +287,36 @@ impl Stone {
         if self.is_finished() {
             return [0.0; 2];
         }
-        if let Some(hit) = self.hits.get(self.next_hit)
-            && self.position >= hit.at
+        if let Some(touch) = self.touches.get(self.next_touch)
+            && self.position >= touch.at
         {
-            if self.next_hit > 0 {
-                self.body.move_strike_point(&mut self.rng);
+            if touch.strength > 0.0 {
+                self.main
+                    .touch(touch.seconds, touch.strength, self.sample_rate);
             }
-            // Later touches are lighter and never quite the same.
-            let seconds = self.contact_seconds * lerp(0.7, 1.3, self.rng.unipolar());
-            self.contact = Contact::new(seconds, hit.strength, self.sample_rate);
-            self.next_hit += 1;
+            if self.next_touch == 0 {
+                self.main.crush(1.0);
+            }
+            self.next_touch += 1;
         }
-        let (force, change) = self.contact.next_force();
-        let ringing = self.body.process(force);
-        let rough = change * (1.0 + self.grain * self.grain_rng.bipolar());
-        let click = 0.6 * self.click_cut.process(rough).high;
-        let dry = [
-            ringing[0] + click * self.click_pan[0],
-            ringing[1] + click * self.click_pan[1],
-        ];
-        // Half the usual echoes: more of them smear the clack into a scrape.
-        let echoed = self.echoes.process(dry);
-        let out = [0, 1].map(|i| 0.5 * (dry[i] + echoed[i]));
+        if let Some(chip) = self.chips.get(self.next_chip)
+            && self.position >= chip.at
+        {
+            if chip.strength > 0.0 {
+                let crush = [0.5, 0.000_3, 0.001_5];
+                let rng = &mut self.rng;
+                self.chip = Knock::new(rng, chip.radius, crush, chip.pan, self.sample_rate);
+                self.chip.touch(0.000_2, chip.strength, self.sample_rate);
+                self.chip.crush(chip.strength);
+            }
+            self.next_chip += 1;
+        }
+
+        let (force, main) = self.main.process(self.rng.bipolar());
+        let ring = self.ring.process(force);
+        let (_, chip) = self.chip.process(self.rng.bipolar());
+        let out = [0, 1].map(|i| main[i] + ring[i] + chip[i]);
+        let out = self.echoes.process(out);
 
         let remaining = (self.length - self.position - 1) as f32;
         let gain = self.level * (remaining / self.fade_out).min(1.0);

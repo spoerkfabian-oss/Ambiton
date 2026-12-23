@@ -39,7 +39,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 
 1. Create `src/generators/<name>.rs` with a fixed-size struct offering `new(&Patch, f32)`, `next_frame` and `is_finished`.
 2. Add it to `Generator` in `voice.rs`, and its flavours to `Category::variants`.
-3. Copy the checks in `tests/impacts.rs`, and make `engine_never_allocates` cover the new category.
+3. Run the shared checks of `tests/common/mod.rs` on the new category, as `tests/oneshots.rs` does.
 4. Tick it off in `ROADMAP.md`.
 
 ## Agents

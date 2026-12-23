@@ -11,7 +11,8 @@ const IMPACTS: Limits = Limits {
     category: Category::Impacts,
     seconds: (0.04, 6.01),
     // Footstep at its gentlest is faint, but still audible.
-    floor: |variant| if variant == 0 { 0.05 } else { 0.1 },
+    // A soft step and the lightest tap of tiny pebbles are quiet.
+    floor: |variant| if matches!(variant, 0 | 5) { 0.05 } else { 0.1 },
     quiet_start: false,
 };
 
@@ -37,7 +38,7 @@ fn decay_slider_lengthens_and_pitch_slider_raises() {
 
 #[test]
 fn moving_grit_does_not_reshuffle_the_sound() {
-    for variant in [0, 3] {
+    for variant in [0, 3, 5] {
         // Averaged over seeds: how alike the sounds are, from 0 to 1.
         let seeds = 20;
         let likeness = (0..seeds)

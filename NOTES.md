@@ -14,6 +14,8 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **Stone no longer rings.** The owner heard wood twice. Colliding stones radiate mostly as rigid bodies, at about 4 kHz for 19 mm and 1 kHz for 75 mm spheres (Jonys 1976, as cited in https://hess.copernicus.org/articles/22/767/2018/, read as a search summary). That compact stones ring only above hearing is our own estimate. From prototypes the owner chose the flint, a little lower (Stone), and the soft one with chips (Rubble).
+- 2026-12-23 **Whooshes after the first listening test.** Swipe and Heavy are approved, do not change them. Sword sounded like a stick, so it lost its low bands and gained singing steel. Fly-by was too gritty: narrow noise bands flutter by themselves, so they are wide now.
 - 2026-12-23 **Footstep approved at Grit 0.2.** That sound is now the default: the slider is bent so that 0.4 gives it.
 - 2026-12-23 **First listening test of the new models.** Footstep: Grit 0.4 was best, but the "dudu" at the start had to go, apart from that it sounded like walking on gravel or snow. The floor resonances are gone and the heel is a faint burst of noise; the friction noise is unchanged at the default Intensity, soft steps are a little louder. Stone: the largest size tested (0.75) was best, but sounded like dragging wood over stone. Its size is now the middle of the slider, there are two clearly weaker re-contacts instead of three bounces, chips fall only above Grit 0.6 and one by one, resonances below 1.5 kHz are weaker and shorter, and the echoes are half as loud. Grit also roughens the contact.
 - 2026-12-23 **Footstep and Stone include quiet early echoes** (4 to 30 ms), because dry synthetic hits sound artificial. There is no switch for them yet.
@@ -26,13 +28,12 @@
 ## Open issues
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
-- "Adding a generator" in `CLAUDE.md` still says to copy the checks of `tests/impacts.rs`. They now live in `tests/common/mod.rs`.
 
 - Early echoes should become switchable for games that add their own room.
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
 - On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
 - File dialogs are untested on real Windows and Linux desktops.
-- Stone still sounds like wood (second listening test). Compact stones hardly ring in the audible range, so the ringing modes are the likely cause. Prototypes without them await the owner's choice.
+- Stone, Rubble, Sword and Fly-by need the owner's listening test. UI and Sci-Fi sounds have not been judged yet.
 - Losing and reconnecting the audio device is untested on real hardware.
 
 ## Known limits

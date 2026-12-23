@@ -68,7 +68,7 @@ impl Category {
     /// Names of the flavours the generator offers. Empty until it is implemented.
     pub fn variants(self) -> &'static [&'static str] {
         match self {
-            Self::Impacts => &["Footstep", "Wood", "Metal", "Stone", "Glass"],
+            Self::Impacts => &["Footstep", "Wood", "Metal", "Stone", "Glass", "Rubble"],
             Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
             Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
             Self::SciFi => &["Laser", "Blaster", "Charge", "Zap", "Teleport"],

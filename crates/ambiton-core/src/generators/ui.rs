@@ -3,7 +3,7 @@
 //! Every pitch is a note of the C major pentatonic scale in equal temperament,
 //! so no slider position sounds out of tune and figures never clash.
 
-use crate::dsp::{Phasor, Rng, Svf, lerp, octaves, pan_gains};
+use crate::dsp::{Phasor, Rng, Svf, flush, lerp, octaves, pan_gains};
 use crate::patch::{Param, Patch};
 use crate::strike::limit;
 
@@ -16,6 +16,8 @@ const C5_HZ: f32 = 523.251;
 const RELEASE_SECONDS: f32 = 0.005;
 /// Time in which the noise at the start of a note fades to about a third.
 const TICK_SECONDS: f32 = 0.0015;
+const TICK_ATTACK_SECONDS: f32 = 0.000_3;
+const TICK_Q: f32 = 1.2;
 
 /// The frequency `step` scale notes above C5.
 fn note_hz(step: i32) -> f32 {
@@ -106,6 +108,8 @@ const TOGGLE: Figure = Figure {
 struct Note {
     start: u32,
     end: u32,
+    /// Where the noise tick of this note sits.
+    tick_hz: f32,
     step: [f32; PARTIALS],
     phase: [Phasor; PARTIALS],
     gain: [f32; 2],
@@ -122,9 +126,13 @@ pub struct Ui {
     attack: f32,
     release: f32,
     tick: f32,
+    /// When the current tick started.
+    tick_start: u32,
+    tick_attack: f32,
     tick_level: f32,
     tick_coef: f32,
     tick_filter: Svf,
+    sample_rate: f32,
     noise_rate: f32,
 }
 
@@ -161,7 +169,6 @@ impl Ui {
         let touch = vary();
 
         let mut notes = [Note::default(); NOTES];
-        let mut tick_hz = 0.0;
         for (note, part) in notes.iter_mut().zip(figure.parts) {
             let hz = note_hz(part.step + shift);
             let ratios = [1.0, 0.5, figure.harmonics[0], figure.harmonics[1]];
@@ -178,12 +185,12 @@ impl Ui {
             *note = Note {
                 start: (part.start * length as f32) as u32,
                 end: (part.end * length as f32) as u32,
+                tick_hz: 3.0 * hz,
                 step,
                 phase: [Phasor::default(); PARTIALS],
                 gain: [part.level * left, part.level * right],
                 envelope: 1.0,
             };
-            tick_hz = 3.0 * hz;
         }
         let note_seconds = figure
             .parts
@@ -199,10 +206,13 @@ impl Ui {
             fall: (-figure.fall / (note_seconds.max(0.001) * sample_rate)).exp(),
             attack: lerp(0.006, 0.0012, intensity) * sample_rate,
             release: RELEASE_SECONDS * sample_rate,
-            tick: 1.0,
+            tick: 0.0,
+            tick_start: 0,
+            tick_attack: TICK_ATTACK_SECONDS * sample_rate,
             tick_level: (figure.tick + 0.8 * grit * grit) * lerp(0.55, 1.05, intensity),
             tick_coef: (-1.0 / (TICK_SECONDS * sample_rate)).exp(),
-            tick_filter: Svf::new(tick_hz, 1.2, sample_rate),
+            tick_filter: Svf::new(1_000.0, TICK_Q, sample_rate),
+            sample_rate,
             noise_rate: (sample_rate / 48_000.0).sqrt(),
             rng,
         }
@@ -225,6 +235,8 @@ impl Ui {
             let since = (self.position - note.start) as f32;
             if since == 0.0 {
                 self.tick = 1.0;
+                self.tick_start = self.position;
+                self.tick_filter.set(note.tick_hz, TICK_Q, self.sample_rate);
             }
             let left = (note.end - self.position - 1) as f32;
             let shape =
@@ -236,20 +248,18 @@ impl Ui {
                     tone += phase.sine(step) * level;
                 }
             }
-            note.envelope = crate::dsp::flush(note.envelope * self.fall);
+            note.envelope = flush(note.envelope * self.fall);
             out[0] += tone * shape * note.gain[0];
             out[1] += tone * shape * note.gain[1];
         }
 
         let white = self.rng.bipolar() * self.noise_rate;
-        let since_start = (self.position as f32 / self.attack).min(1.0);
+        let since_tick = (self.position - self.tick_start) as f32;
+        let onset = (since_tick / self.tick_attack).min(1.0);
         let ending = ((self.length - self.position - 1) as f32 / self.release).min(1.0);
-        let tick = self.tick_filter.process(white).band
-            * self.tick
-            * self.tick_level
-            * since_start
-            * ending;
-        self.tick = crate::dsp::flush(self.tick * self.tick_coef);
+        let tick =
+            self.tick_filter.process(white).band * self.tick * self.tick_level * onset * ending;
+        self.tick = flush(self.tick * self.tick_coef);
 
         self.position += 1;
         out.map(|v| limit(v + tick))

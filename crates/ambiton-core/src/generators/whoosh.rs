@@ -3,10 +3,10 @@
 //! The air around a moving object sheds vortices. Their frequency rises in
 //! proportion to the speed and their loudness rises much faster than that, so a
 //! whoosh is noise in a few bands whose centres and level follow one speed
-//! curve. A thin blade gives narrow, almost whistling bands, a large object
-//! broad low ones (see `NOTES.md`).
+//! curve. A large object gives low bands, a thin blade high ones, and its steel
+//! sings along (see `NOTES.md`).
 
-use crate::dsp::{Rng, Svf, lerp, octaves, pan_gains};
+use crate::dsp::{Phasor, Rng, Svf, flush, lerp, octaves, pan_gains};
 use crate::patch::{Param, Patch};
 use crate::strike::{db, limit};
 
@@ -36,6 +36,8 @@ struct Shape {
     peak_at: f32,
     /// Turbulence that flutters the level, in Hz.
     flutter_hz: f32,
+    /// How strongly, next to the other shapes.
+    flutter: f32,
     gain: f32,
     bands: [Band; BANDS],
 }
@@ -44,6 +46,7 @@ const SWIPE: Shape = Shape {
     seconds: 0.3,
     peak_at: 0.45,
     flutter_hz: 90.0,
+    flutter: 1.0,
     gain: 0.85,
     bands: [
         band(700.0, 1.1, -7.0),
@@ -53,17 +56,18 @@ const SWIPE: Shape = Shape {
     ],
 };
 
-/// Three places along the blade, each with its own tone, plus a little air.
+/// A thin edge moves little air, so there is no low band: that would be a stick.
 const SWORD: Shape = Shape {
-    seconds: 0.26,
-    peak_at: 0.55,
+    seconds: 0.3,
+    peak_at: 0.42,
     flutter_hz: 140.0,
-    gain: 1.1,
+    flutter: 0.6,
+    gain: 0.75,
     bands: [
-        band(1_250.0, 16.0, 0.0),
-        band(1_640.0, 20.0, -2.0),
-        band(2_750.0, 18.0, -6.0),
-        band(5_200.0, 0.9, -12.0),
+        band(2_300.0, 1.6, -9.0),
+        band(4_200.0, 1.2, -1.0),
+        band(7_200.0, 1.1, 0.0),
+        band(11_000.0, 0.8, -6.0),
     ],
 };
 
@@ -71,6 +75,7 @@ const HEAVY: Shape = Shape {
     seconds: 0.95,
     peak_at: 0.5,
     flutter_hz: 28.0,
+    flutter: 1.0,
     gain: 0.9,
     bands: [
         band(130.0, 1.3, -1.0),
@@ -80,19 +85,104 @@ const HEAVY: Shape = Shape {
     ],
 };
 
-/// Narrow enough that the Doppler shift can be followed by ear.
+/// Wide bands: narrow ones flutter by themselves, which sounds gritty.
 const FLY_BY: Shape = Shape {
     seconds: 1.7,
     peak_at: 0.45,
-    flutter_hz: 45.0,
-    gain: 0.8,
+    flutter_hz: 20.0,
+    flutter: 0.3,
+    gain: 0.75,
     bands: [
-        band(230.0, 2.0, -4.0),
-        band(620.0, 5.0, 0.0),
-        band(1_240.0, 7.0, -4.0),
-        band(3_200.0, 0.8, -10.0),
+        band(210.0, 0.9, -5.0),
+        band(560.0, 1.1, 0.0),
+        band(1_250.0, 1.0, -5.0),
+        band(3_200.0, 0.7, -16.0),
     ],
 };
+
+/// The steel of a blade: tones that swell with the swing and ring on. Their
+/// ratios are those of a bar that vibrates freely, squeezed together.
+const STEEL: [f32; STEEL_TONES] = [1.0, 1.46, 1.93, 2.52, 3.08, 3.71];
+const STEEL_TONES: usize = 6;
+const STEEL_HZ: f32 = 2_350.0;
+const STEEL_SECONDS: f32 = 0.16;
+const STEEL_LEVEL: f32 = 0.17;
+/// Keeps the steel apart from the noise.
+const STEEL_STREAM: u64 = 0x5354_4545;
+
+/// Each tone is a slightly detuned pair, which makes it shimmer.
+#[derive(Clone, Copy, Default)]
+struct Tone {
+    pair: [Phasor; 2],
+    step: [f32; 2],
+    gain: [f32; 2],
+    /// Smoothed swell and fade.
+    level: f32,
+    seconds: f32,
+}
+
+struct Steel {
+    tones: [Tone; STEEL_TONES],
+    /// When the blade is fastest.
+    peak: f32,
+    smooth: f32,
+}
+
+impl Steel {
+    fn new(patch: &Patch, peak: f32, sample_rate: f32) -> Self {
+        let mut rng = Rng::new(patch.seed ^ STEEL_STREAM);
+        let tone = octaves(patch.get(Param::Pitch), 1.4) * octaves(patch.get(Param::Size), -1.0);
+        let long = octaves(patch.get(Param::Decay), 2.4) * octaves(patch.get(Param::Size), 0.8);
+        let bright = patch.get(Param::Intensity) - 0.7;
+        let tones = std::array::from_fn(|i| {
+            let hz = STEEL_HZ * tone * STEEL[i] * (1.0 + 0.02 * rng.bipolar());
+            let beat = lerp(4.0, 13.0, rng.unipolar());
+            let audible = hz < 0.42 * sample_rate;
+            let level = db((8.0 * bright - 2.0) * i as f32 + 3.0 * rng.bipolar());
+            let sides = pan_gains(0.5 * rng.bipolar());
+            Tone {
+                pair: [Phasor::new(rng.unipolar()), Phasor::new(rng.unipolar())],
+                step: [hz / sample_rate, (hz + beat) / sample_rate],
+                gain: sides.map(|side| {
+                    if audible {
+                        STEEL_LEVEL * level * side
+                    } else {
+                        0.0
+                    }
+                }),
+                level: 0.0,
+                // High tones fade sooner.
+                seconds: STEEL_SECONDS * long / STEEL[i].sqrt(),
+            }
+        });
+        Self {
+            tones,
+            peak,
+            smooth: 1.0 - (-1.0 / (0.004 * sample_rate)).exp(),
+        }
+    }
+
+    /// Longest time the steel rings on after the peak: 55 dB down.
+    fn tail(&self) -> f32 {
+        6.3 * self.tones[0].seconds
+    }
+
+    #[inline]
+    fn process(&mut self, t: f32) -> [f32; 2] {
+        let swell = smooth(t / self.peak);
+        let since_peak = (t - self.peak).max(0.0);
+        let mut out = [0.0; 2];
+        for tone in &mut self.tones {
+            let target = swell * swell * (-since_peak / tone.seconds).exp();
+            tone.level = flush(tone.level + self.smooth * (target - tone.level));
+            let [a, b] = &mut tone.pair;
+            let wave = (a.sine(tone.step[0]) + 0.7 * b.sine(tone.step[1])) * tone.level;
+            out[0] += wave * tone.gain[0];
+            out[1] += wave * tone.gain[1];
+        }
+        out
+    }
+}
 
 /// How the object moves past the listener, at one moment.
 struct Motion {
@@ -111,7 +201,8 @@ enum Path {
         exponent: f32,
         width: f32,
     },
-    /// A straight line at constant speed past the listener. `before` and
+    /// Past the listener in a straight line. The sound gets a little brighter
+    /// near the closest point, on top of the Doppler shift. `before` and
     /// `after` are the times in which the distance changes noticeably.
     Pass {
         closest: f32,
@@ -193,6 +284,7 @@ pub struct Whoosh {
     flutter_gain: f32,
     flutter_depth: f32,
     noise_rate: f32,
+    steel: Option<Steel>,
     level: f32,
 }
 
@@ -255,9 +347,13 @@ impl Whoosh {
             std::array::from_fn(|i| Svf::new(bands[i].hz * SLOW_PITCH, bands[i].q, sample_rate))
         });
 
+        let steel = (patch.variant == 1).then(|| Steel::new(patch, rise, sample_rate));
+        let end = steel
+            .as_ref()
+            .map_or(rise + fall, |s| (rise + fall).max(rise + s.tail()));
         Self {
             position: 0,
-            length: ((rise + fall) * sample_rate) as u32,
+            length: (end * sample_rate) as u32,
             fade: FADE_SECONDS * sample_rate,
             sample_rate,
             path,
@@ -269,9 +365,10 @@ impl Whoosh {
             flutter: Svf::new(shape.flutter_hz, 0.7, sample_rate),
             // Brings the filtered noise back to a spread of about 1.
             flutter_gain: (sample_rate / shape.flutter_hz).sqrt(),
-            flutter_depth: 1.1 * grit * grit + 0.12,
+            flutter_depth: shape.flutter * (1.1 * grit * grit + 0.12),
             // Keeps the noise level in the audible band the same at any rate.
             noise_rate: (sample_rate / 48_000.0).sqrt(),
+            steel,
             level: shape.gain * lerp(0.6, 1.12, intensity),
             rng,
         }
@@ -313,6 +410,11 @@ impl Whoosh {
         let remaining = (self.length - self.position - 1) as f32;
         let edge = (remaining / self.fade).min(1.0);
 
+        let steel = match &mut self.steel {
+            Some(steel) => steel.process(self.position as f32 / self.sample_rate),
+            None => [0.0; 2],
+        };
+
         let mut out = [0.0; 2];
         for (i, channel) in self.filters.iter_mut().enumerate() {
             let noise = (shared + 0.4 * self.rng.bipolar()) * self.noise_rate;
@@ -320,8 +422,8 @@ impl Whoosh {
             for (filter, band) in channel.iter_mut().zip(&self.bands) {
                 sum += filter.process(noise).band * band.level;
             }
-            self.gain[i] = crate::dsp::flush(self.gain[i] + self.gain_step[i]);
-            out[i] = limit(sum * self.gain[i] * turbulence * edge * self.level);
+            self.gain[i] = flush(self.gain[i] + self.gain_step[i]);
+            out[i] = limit((sum * self.gain[i] * turbulence + steel[i]) * edge * self.level);
         }
         self.position += 1;
         out

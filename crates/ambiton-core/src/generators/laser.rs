@@ -10,8 +10,11 @@ use crate::strike::{Echoes, LAST_ECHO_SECONDS, limit, swell};
 const CONTROL: u32 = 16;
 const FADE_SECONDS: f32 = 0.006;
 const ATTACK_SECONDS: f32 = 0.0015;
-/// Short stretches of constant pitch that make up a zap.
-const SEGMENTS: usize = 32;
+/// Short stretches of constant pitch that make up a zap. Enough for the longest,
+/// so that the pattern does not start again.
+const SEGMENTS: usize = 80;
+/// Keeps a jump between segments from clicking.
+const SEGMENT_SMOOTH_SECONDS: f32 = 0.000_7;
 const SHIMMERS: usize = 6;
 /// How often per second sparks and crackle can change.
 const CRACKLE_HZ: f32 = 300.0;
@@ -59,7 +62,7 @@ pub struct Laser {
     level: f32,
     noise_rate: f32,
 
-    /// Per channel: main oscillator, FM modulator and second oscillator.
+    /// One per channel, slightly detuned.
     carrier: [Phasor; 2],
     modulator: Phasor,
     second: Phasor,
@@ -70,6 +73,9 @@ pub struct Laser {
     segments: [Segment; SEGMENTS],
     segment: usize,
     segment_end: u32,
+    /// Level of the segment, smoothed.
+    segment_level: f32,
+    segment_coef: f32,
     shimmers: [Shimmer; SHIMMERS],
     echoes: Option<Echoes>,
 }
@@ -146,6 +152,8 @@ impl Laser {
             segments,
             segment: 0,
             segment_end: segments[0].length,
+            segment_level: segments[0].level,
+            segment_coef: 1.0 - (-1.0 / (SEGMENT_SMOOTH_SECONDS * sample_rate)).exp(),
             shimmers,
             echoes: (kind == Kind::Blaster).then_some(echoes),
             rng,
@@ -268,7 +276,9 @@ impl Laser {
                 filter.set(hz * 4.0, 1.5, self.sample_rate);
             }
         }
-        let envelope = (-2.2 * x).exp() * segment.level;
+        self.segment_level =
+            flush(self.segment_level + self.segment_coef * (segment.level - self.segment_level));
+        let envelope = (-2.2 * x).exp() * self.segment_level;
         let spit = (0.2 + 1.5 * self.grit) * (self.uneven(noise[0]).abs() - 0.8).clamp(0.0, 1.5);
         std::array::from_fn(|i| {
             let crackle = self.noise_filters[i].process(noise[i]).band;
