@@ -54,12 +54,14 @@
   | `variants[].volume`, `.pitch` | 1 |
   | `volumeMin` to `volumeMax`, `pitchMin` to `pitchMax` | Impacts and Whooshes 0.85 to 1 and 0.94 to 1.06, Sci-Fi 0.9 to 1 and 0.97 to 1.03, UI 0.95 to 1 and 0.995 to 1.005, loops always 1. Our own estimates. |
   | `noRepeat` | true |
-  | `priority` | 64, 128 or 192. 128 is Ungine's default. |
+  | `priority` | 64, 128 or 192. 128 is Ungine's default. Always 192 for loops, for the same reason as below. |
   | `maxInstances` | 0 to 32, 0 for any number. Always 0 for loops, because one that is cut off does not come back. |
   | `limitMode` | `steal` |
 
 - 2026-12-23 **A cue is written completely or not at all.** It comes last and lists only files that exist. After Cancel or an error, the sounds of this export are removed. An existing cue is never replaced. UI variations keep Pitch and Size, or they would land on other notes.
 - 2026-12-23 **`build.txt` next to the program holds only the build number**, in every kind of package. The owner's launcher (Creative-Hub, a project of its own) reads it to see whether an update is due. Ambiton itself uses the number compiled into it. Copies installed earlier do not have the file until their next update.
+- 2026-12-23 **V8 with weaker echoes in its pipes** (0.6 to 0.4, silencer 0.4 to 0.3). The firing tone ran through peaks and notches of the pipes, so revving up made it up to 6 dB quieter. Correcting the gain by calculation was tried and made low speeds worse. The Superbike has a similar jump, from Pitch 0.75 to 0.9, but was approved by ear, so it stays until the owner decides.
+- 2026-12-23 **Exported Wind loops hold whole gusts.** The slowest gust lasts 20 s, so 4 s loops of different seeds differed by up to 9 dB.
 
 ## Open issues
 

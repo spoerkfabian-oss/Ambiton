@@ -64,8 +64,19 @@ impl Wind {
         self.intensity = patch.get(Param::Intensity);
     }
 
+    /// Puts whole gusts into a loop of `samples`. A piece of a slow one would make
+    /// some loops a single lull and others a single storm.
+    pub fn fit_loop(&mut self, samples: usize) {
+        self.gusts.fit_loop(samples as f32 * self.pace());
+    }
+
+    /// How fast gusts follow each other.
+    fn pace(&self) -> f32 {
+        octaves(self.motion, 2.0)
+    }
+
     fn update(&mut self) {
-        let gust = self.gusts.advance(CONTROL, octaves(self.motion, 2.0));
+        let gust = self.gusts.advance(CONTROL, self.pace());
         // Speed of the air, around 1. It swells and calms down by the same factor,
         // so that a lull never runs into a hard floor.
         let speed = (lerp(0.15, 1.1, self.motion) * gust).exp();

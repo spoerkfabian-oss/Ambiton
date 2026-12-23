@@ -339,6 +339,62 @@ mod tests {
     use super::*;
     use crate::generators::engine_designs::Cylinder;
 
+    /// Level of what lies above `hz`, in dB.
+    fn above(hz: f32, design: &'static Design, patch: &Patch) -> f32 {
+        let mut motor = Motor::new(design, patch, 48_000.0);
+        let mut filter = Svf::new(hz, 0.7, 48_000.0);
+        let sum: f32 = (0..96_000)
+            .map(|_| filter.process(motor.next_frame()[0]).high.powi(2))
+            .sum();
+        10.0 * (sum / 96_000.0).log10()
+    }
+
+    #[test]
+    fn block_and_silencer_flap_are_heard() {
+        static NO_CLATTER: Design = Design {
+            clatter: 0.0,
+            ..Design::TRUCK
+        };
+        static NO_BLOCK: Design = Design {
+            knock: 0.0,
+            ..Design::TRUCK
+        };
+        static NO_FLAP: Design = Design {
+            flap: 0.0,
+            ..Design::SUPERBIKE
+        };
+        let mut patch = Patch::default();
+        let truck = above(1_500.0, &Design::TRUCK, &patch);
+        let no_clatter = above(1_500.0, &NO_CLATTER, &patch);
+        let no_block = above(1_500.0, &NO_BLOCK, &patch);
+        println!("{truck} {no_clatter} {no_block}");
+        assert!(truck > no_clatter + 0.3 && no_clatter > no_block + 0.3);
+        patch.set(Param::Pitch, 1.0);
+        let superbike = above(3_000.0, &Design::SUPERBIKE, &patch);
+        let no_flap = above(3_000.0, &NO_FLAP, &patch);
+        println!("{superbike} {no_flap}");
+        assert!(superbike > no_flap + 2.0);
+    }
+
+    #[test]
+    fn the_chambers_of_the_silencer_colour_the_sound() {
+        static PLAIN: Design = Design {
+            chamber_reflection: 0.0,
+            ..Design::CAR
+        };
+        let patch = Patch::default();
+        let [mut with, mut without] =
+            [&Design::CAR, &PLAIN].map(|d| Motor::new(d, &patch, 48_000.0));
+        let (mut change, mut sum) = (0.0, 0.0);
+        for _ in 0..48_000 {
+            let (a, b) = (with.next_frame()[0], without.next_frame()[0]);
+            change += (a - b).powi(2);
+            sum += b * b;
+        }
+        println!("{}", change / sum);
+        assert!(change > 0.02 * sum);
+    }
+
     #[test]
     fn a_cylinder_breathes_in_right_after_its_exhaust_stroke() {
         static ONE: Design = Design {

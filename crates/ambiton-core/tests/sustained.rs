@@ -166,7 +166,7 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
     // The sides of a V8 fire unevenly, which is heard as strong half orders.
     assert!(v8[2].max(v8[4]) > v8[7] - 10.0, "{v8:?}");
     assert!(car[2].max(car[4]) < car[3] - 15.0, "{car:?}");
-    // The two shots of a V-twin are no even beat either.
+    // The shots of a V4 come in pairs, which is no even beat either.
     assert!(motorbike[2] > motorbike[3] - 10.0, "{motorbike:?}");
 }
 
@@ -308,9 +308,63 @@ fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
                 patch.set(param, value);
                 highs(&patch).0
             });
-            // A diesel hammers even without load, so its share grows least.
             assert!(high > low + 1.0, "{variant} {param:?}: {low} {high}");
         }
+    }
+}
+
+#[test]
+fn a_v8_never_drops_out_while_it_revs_up() {
+    let mut patch = patch(Category::Engines, 1);
+    let levels: Vec<_> = (0..=20)
+        .map(|i| {
+            patch.set(Param::Pitch, i as f32 / 20.0);
+            20.0 * rms(&render_loop(&patch, SR, 3.0)).log10()
+        })
+        .collect();
+    println!("{levels:.1?}");
+    for pair in levels.windows(2) {
+        assert!((pair[1] - pair[0]).abs() < 3.5, "{levels:.1?}");
+    }
+    // Between the middle and full speed as well.
+    let upper = levels[10..].iter().copied();
+    let range = upper.clone().fold(f32::MIN, f32::max) - upper.fold(f32::MAX, f32::min);
+    assert!(range < 6.0, "{range} {levels:.1?}");
+}
+
+#[test]
+fn short_wind_loops_are_neither_a_lull_nor_a_storm() {
+    let levels: Vec<_> = (1..=24)
+        .map(|seed| {
+            let patch = Patch {
+                seed,
+                ..patch(Category::Ambience, 0)
+            };
+            20.0 * rms(&render_loop(&patch, SR, 4.0)).log10()
+        })
+        .collect();
+    let range = levels.iter().copied().fold(f32::MIN, f32::max)
+        - levels.iter().copied().fold(f32::MAX, f32::min);
+    println!("{range} {levels:.1?}");
+    assert!(range < 5.0, "{range} {levels:.1?}");
+}
+
+#[test]
+fn highs_do_not_depend_on_the_sample_rate() {
+    for patch in all() {
+        let [low, high] = [48_000.0, 192_000.0].map(|sr| {
+            let frames = render_loop(&patch, sr, 4.0);
+            let mut filter = Svf::new(2_000.0, 0.7, sr);
+            // Only what both rates can hold.
+            let mut top = Svf::new(8_000.0, 0.7, sr);
+            let band: Vec<_> = frames
+                .iter()
+                .map(|[l, r]| [top.process(filter.process(0.5 * (l + r)).high).low; 2])
+                .collect();
+            20.0 * rms(&band).log10()
+        });
+        println!("{} {low} {high}", patch.variant);
+        assert!((high - low).abs() < 2.0, "{patch:?}: {low} {high}");
     }
 }
 

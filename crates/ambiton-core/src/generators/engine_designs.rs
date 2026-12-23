@@ -119,11 +119,12 @@ impl Design {
         tearing: 0.4,
         ears: [0.66, 0.54],
         pipe_seconds: [0.0088, 0.0105],
-        reflection: 0.6,
+        // More would make the firing tone jump in loudness as the speed changes.
+        reflection: 0.4,
         silencer_hz: 1_700.0,
         flap: 0.0,
         chamber_seconds: [0.0016, 0.0027],
-        chamber_reflection: 0.4,
+        chamber_reflection: 0.3,
         flow: 0.07,
         intake: 0.15,
         intake_hz: 260.0,
@@ -131,7 +132,7 @@ impl Design {
         clatter: 0.25,
         block_hz: 600.0,
         knock_seconds: 0.004,
-        gain: 0.57,
+        gain: 0.63,
     };
     /// A large six-cylinder diesel: slow, with hard combustion.
     pub const TRUCK: Self = Self {
