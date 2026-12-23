@@ -26,8 +26,18 @@
 - 2026-12-23 **A whoosh is noise in bands that follow one speed curve.** Vortex tones rise in proportion to the speed and get louder much faster (Strouhal rule), a sword has several tone sources along the blade, and the fly-by computes distance and Doppler shift from a straight path. Based on search summaries of the aeroacoustic models by Selfridge, Moffat and Reiss (https://pearl.plymouth.ac.uk/handle/10026.1/16546, https://napier-repository.worktribe.com/output/3025510/sound-synthesis-of-objects-swinging-through-air-using-physical-models); band frequencies and levels are our own.
 - 2026-12-23 **UI pitches are C major pentatonic in 12-TET.** Size shifts by scale notes too, so no slider goes out of tune, and seeds only change the colour. Lengths stay within 30 to 400 ms. Short, gentle error sounds follow https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-sound and https://m2.material.io/design/sound/applying-sound-to-ui.html (search summaries).
 - 2026-12-23 **Sci-Fi uses sine FM with limited depth and polyBLEP pulses and saws** (https://mac.kaist.ac.kr/pubs/ValimakiPeknenNam-jasa2012.pdf, search summary). Oversampling was not needed for this.
+- 2026-12-23 **An engine is a train of pressure pulses, not a sum of sines.** Each cylinder fires once per two turns into a pipe that reflects the pulse, with noise that follows the pressure. Sources:
+  - Read in full: Doerfler and Wyse 2026, pulses, turbulence noise and feedback pipes (https://arxiv.org/abs/2603.09391), and their harmonic-plus-noise synthesizer (https://arxiv.org/abs/2603.07584).
+  - Read in part: SonoDyno (https://arxiv.org/abs/2611.06262). Equal pulses give only the firing order and its multiples, differences between cylinders fill the half orders, and load adds mostly high frequencies.
+  - Read as source code: https://github.com/DasEtwas/enginesound, which follows Baldan et al. 2015 (https://doi.org/10.1109/SIVE.2015.7361287). That paper itself could not be opened. No code was copied.
+  - Firing distances are those of common engines: cross-plane V8, 45 degree V-twin, even fours and sixes. Pipe lengths, pulse times, knock and levels are our own estimates, tuned by measured spectra.
+- 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
+- 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
+- 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
 
 ## Open issues
+
+- Engines and Rumble have only been measured, not heard. They need the owner's listening test. So does Wind, which is a first version.
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
 
@@ -40,6 +50,8 @@
 
 ## Known limits
 
+- Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by about 7 %.
+- Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
 - The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
 - polyBLEP reduces aliasing but does not remove it; the highest Charge pitches keep a little.

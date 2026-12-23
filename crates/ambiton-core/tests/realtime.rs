@@ -146,4 +146,5 @@ fn the_engine_fits_on_a_small_stack() {
     let thread = std::thread::Builder::new().stack_size(256 * 1024);
     thread.spawn(run).unwrap().join().unwrap();
     assert!(size_of::<ambiton_core::engine::Engine>() < 1_024);
+    assert!(size_of::<ambiton_core::voice::Voice>() < 64 * 1_024);
 }

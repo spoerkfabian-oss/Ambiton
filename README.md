@@ -2,7 +2,7 @@
 
 Procedural sound-design and foley synthesizer for game and film SFX. No samples, everything is synthesized. Windows 10/11 and Linux.
 
-**Status:** Footsteps / Impacts, Whooshes, UI sounds and Sci-Fi / Lasers work, with randomize, WAV and batch export, and presets. Wind and engines follow, see [ROADMAP.md](ROADMAP.md).
+**Status:** Footsteps / Impacts, Whooshes, UI sounds, Sci-Fi / Lasers, Wind and Engines / Rumbles work, with randomize, WAV and batch export, and presets. What is next: [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -29,7 +29,8 @@ cargo run --release
 
 - Pick a sound, move the sliders. **Space** plays it.
 - **Randomize** (R) gives a new sound of the same kind, **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) go back and forth.
-- **Wind / Ambience** plays until you press Space again, and follows the sliders while it plays. It is exported as a seamless loop.
+- **Wind / Ambience** and **Engines / Rumbles** play until you press Space again, and follow the sliders while they play. They are exported as seamless loops.
+- For engines, Pitch is the speed, Intensity the load, Size the size of the engine and Motion how unevenly it runs. For Rumble, Motion sets the swells.
 - **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
 - **Presets** are small JSON files you can share.
 

@@ -3,7 +3,7 @@
 mod common;
 
 use ambiton_core::engine::engine;
-use ambiton_core::patch::{Category, PARAM_COUNT, Patch};
+use ambiton_core::patch::{Category, PARAM_COUNT, Param, Patch};
 use ambiton_core::render::{peak, render_loop};
 use ambiton_core::voice::Voice;
 use common::{Limits, SR, patch, variants};
@@ -122,5 +122,123 @@ fn stop_lets_the_sound_die_away() {
         }
         assert!(peaks[5] > 0.01, "{patch:?} stopped at once");
         assert!(peaks[36..].iter().all(|&p| p == 0.0), "{patch:?}");
+    }
+}
+
+fn rms(frames: &[[f32; 2]]) -> f32 {
+    let sum: f32 = frames.iter().flatten().map(|v| v * v).sum();
+    (sum / (2 * frames.len()) as f32).sqrt()
+}
+
+/// Loudness in dB of the part that repeats `times` times within `frames`.
+fn repeating(frames: &[[f32; 2]], times: f64) -> f32 {
+    let step = std::f64::consts::TAU * times / frames.len() as f64;
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, [l, r]) in frames.iter().enumerate() {
+        let (sin, cos) = (step * i as f64).sin_cos();
+        re += f64::from(l + r) * cos;
+        im += f64::from(l + r) * sin;
+    }
+    (10.0 * (re * re + im * im).log10()) as f32
+}
+
+#[test]
+fn every_engine_has_the_rhythm_of_its_cylinders() {
+    const SECONDS: f32 = 4.0;
+    let orders = |variant: u8, rpm: f32| {
+        let frames = render_loop(&patch(Category::Engines, variant), SR, SECONDS);
+        let cycles = (rpm / 120.0 * SECONDS).round() as usize;
+        let levels: Vec<_> = (1..=16)
+            .map(|i| repeating(&frames, (i * cycles) as f64))
+            .collect();
+        levels
+    };
+    // Order n/2 is at index n - 1 of the half orders.
+    let strongest = |levels: &[f32]| (1..=6).max_by(|&a, &b| levels[a].total_cmp(&levels[b]));
+    let car = orders(0, 2_100.0);
+    let v8 = orders(1, 1_300.0);
+    let truck = orders(2, 850.0);
+    let motorbike = orders(3, 1_500.0);
+    assert_eq!(strongest(&car), Some(3), "four cylinders: {car:?}");
+    assert_eq!(strongest(&truck), Some(5), "six cylinders: {truck:?}");
+    // The sides of a V8 fire unevenly, which is heard as strong half orders.
+    assert!(v8[4] > v8[7] - 10.0, "{v8:?}");
+    assert!(car[4] < car[3] - 15.0, "{car:?}");
+    // The two shots of a V-twin are no even beat either.
+    assert!(motorbike[2] > motorbike[3] - 10.0, "{motorbike:?}");
+}
+
+#[test]
+fn an_engine_does_not_stumble_where_its_loop_starts_again() {
+    // Turns per minute, and shots per cycle that are heard most.
+    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 1_300.0, 8), (2, 850.0, 6)] {
+        let mut patch = patch(Category::Engines, variant);
+        patch.set(Param::Decay, 0.0);
+        patch.set(Param::Grit, 0.0);
+        // Lengths that hold no whole number of cycles by themselves.
+        for uneven in [0.38, 0.44] {
+            let cycles = 12;
+            let seconds = (cycles as f32 + uneven) * 120.0 / rpm;
+            let frames = render_loop(&patch, SR, seconds);
+            // A steady beat repeats exactly this often. A stumble spreads it.
+            let beat = repeating(&frames, (cycles * shots) as f64);
+            for near in [cycles * shots - 1, cycles * shots + 1] {
+                let stray = repeating(&frames, near as f64);
+                assert!(stray < beat - 20.0, "{variant} {seconds} s: {stray} {beat}");
+            }
+            // Equal pulses must not add up to more where both parts overlap.
+            let (blended, rest) = frames.split_at(SR as usize / 2);
+            let change = rms(&blended[6_000..18_000]) / rms(rest);
+            assert!((0.85..1.15).contains(&change), "{variant}: {change}");
+        }
+    }
+}
+
+#[test]
+fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
+    // The speed wanders, but has to be back in step at the end of the loop.
+    const SECONDS: f32 = 4.0;
+    const WINDOW: usize = 4_800;
+    // Turns per minute at Pitch 0.8, and shots per cycle.
+    for (variant, rpm, shots) in [
+        (0, 2_100.0 * 0.9_f32.exp2(), 4.0),
+        (1, 1_300.0 * 0.9_f32.exp2(), 8.0),
+    ] {
+        for (motion, seed) in [0.5, 0.75]
+            .into_iter()
+            .flat_map(|m| (1..=12).map(move |s| (m, s)))
+        {
+            let mut patch = Patch {
+                seed,
+                ..patch(Category::Engines, variant)
+            };
+            patch.set(Param::Pitch, 0.8);
+            patch.set(Param::Decay, motion);
+            let frames = render_loop(&patch, SR, SECONDS);
+            let hz = (rpm / 120.0 * SECONDS).round() / SECONDS * shots;
+            let times = f64::from(hz) * WINDOW as f64 / f64::from(SR);
+            let levels: Vec<_> = frames
+                .chunks_exact(WINDOW)
+                .map(|w| repeating(w, times))
+                .collect();
+            let usual = levels.iter().sum::<f32>() / levels.len() as f32;
+            // Both parts are blended within the first half second.
+            let weakest = levels[..5].iter().copied().fold(f32::MAX, f32::min);
+            assert!(
+                weakest > usual - 5.0,
+                "{variant} {motion} {seed}: {weakest} {usual}"
+            );
+        }
+    }
+}
+
+#[test]
+fn loudness_does_not_depend_on_the_sample_rate() {
+    for patch in all() {
+        let [low, high] = [48_000.0, 192_000.0].map(|sr| rms(&render_loop(&patch, sr, 4.0)));
+        assert!(
+            (0.8..1.25).contains(&(high / low)),
+            "{patch:?}: {low} {high}"
+        );
     }
 }

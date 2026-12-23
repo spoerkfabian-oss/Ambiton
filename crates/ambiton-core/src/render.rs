@@ -32,21 +32,34 @@ pub fn render(patch: &Patch, sample_rate: f32) -> Vec<[f32; 2]> {
 pub fn render_loop(patch: &Patch, sample_rate: f32, seconds: f32) -> Vec<[f32; 2]> {
     let mut voice = Voice::new(patch, sample_rate);
     let frames = |seconds: f32| (seconds * sample_rate) as usize;
+    let length = frames(seconds).max(2);
+    voice.fit_loop(length);
     for _ in 0..frames(WARM_UP_SECONDS) {
         voice.next_frame();
     }
-    let length = frames(seconds).max(2);
     let crossfade = frames(LONGEST_CROSSFADE_SECONDS).min(length / 2);
     let mut out: Vec<_> = (0..length).map(|_| voice.next_frame()).collect();
-    for (i, start) in out.iter_mut().take(crossfade).enumerate() {
-        let after_end = voice.next_frame();
-        // Equal power, because the two parts are unrelated noise.
+    let after_end: Vec<_> = (0..crossfade).map(|_| voice.next_frame()).collect();
+    let alike = likeness(&out[..crossfade], &after_end);
+    for (i, (start, after_end)) in out.iter_mut().zip(after_end).enumerate() {
         let (rise, fall) = (FRAC_PI_2 * i as f32 / crossfade as f32).sin_cos();
+        // Unrelated noise keeps its level like this. The pulses of an engine are
+        // the same in both parts and would add up to more.
+        let level = 1.0 / (1.0 + 2.0 * alike * rise * fall).sqrt();
         for (a, b) in start.iter_mut().zip(after_end) {
-            *a = (*a * rise + b * fall).clamp(-1.0, 1.0);
+            *a = ((*a * rise + b * fall) * level).clamp(-1.0, 1.0);
         }
     }
     out
+}
+
+/// 0 for unrelated sounds, 1 for the same one.
+fn likeness(a: &[[f32; 2]], b: &[[f32; 2]]) -> f32 {
+    let dot = |a: &[[f32; 2]], b: &[[f32; 2]]| -> f32 {
+        let pairs = a.iter().flatten().zip(b.iter().flatten());
+        pairs.map(|(a, b)| a * b).sum()
+    };
+    (dot(a, b) / (dot(a, a) * dot(b, b)).sqrt().max(1.0e-9)).clamp(0.0, 1.0)
 }
 
 /// Per-column (min, max) of the mono mix, for drawing. Returns at most
