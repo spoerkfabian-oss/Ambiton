@@ -266,11 +266,13 @@ fn loudness(frames: &[[f32; 2]]) -> f64 {
 }
 
 #[test]
-fn engines_have_the_loudness_the_owner_asked_for() {
-    for variant in variants(Category::Engines) {
-        let patch = patch(Category::Engines, variant);
+fn engines_and_wind_have_the_loudness_the_owner_asked_for() {
+    let engines = variants(Category::Engines).map(|v| (patch(Category::Engines, v), -20.0));
+    // Wind lies behind other sounds, so it is quieter.
+    let wind = (patch(Category::Ambience, 0), -26.0);
+    for (patch, wanted) in engines.chain([wind]) {
         let lufs = loudness(&render_loop(&patch, SR, 20.0));
-        assert!((lufs + 20.0).abs() < 1.5, "{variant}: {lufs}");
+        assert!((lufs - wanted).abs() < 1.5, "{patch:?}: {lufs}");
     }
 }
 
@@ -320,6 +322,22 @@ fn a_v8_never_drops_out_while_it_revs_up() {
     let upper = levels[10..].iter().copied();
     let range = upper.clone().fold(f32::MIN, f32::max) - upper.fold(f32::MAX, f32::min);
     assert!(range < 6.0, "{range} {levels:.1?}");
+}
+
+#[test]
+fn short_wind_loops_are_neither_a_lull_nor_a_storm() {
+    let levels: Vec<_> = (1..=24)
+        .map(|seed| {
+            let patch = Patch {
+                seed,
+                ..patch(Category::Ambience, 0)
+            };
+            20.0 * rms(&render_loop(&patch, SR, 4.0)).log10()
+        })
+        .collect();
+    let range = levels.iter().copied().fold(f32::MIN, f32::max)
+        - levels.iter().copied().fold(f32::MAX, f32::min);
+    assert!(range < 5.0, "{range} {levels:.1?}");
 }
 
 #[test]

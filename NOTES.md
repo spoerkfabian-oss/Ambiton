@@ -55,6 +55,7 @@
 - 2026-12-23 **V8 revs to about 7,000 turns** (owner request). Its default speed rises only a little, because the burble that the owner liked blurs into a hum at higher speeds.
 - 2026-12-23 **V8 with weaker echoes in its pipes** (0.6 to 0.4, silencer 0.4 to 0.3). The firing tone ran through peaks and notches of the pipes, so revving up made it up to 6 dB quieter. Correcting the gain by calculation was tried and made low speeds worse. The Superbike has a similar jump, from Pitch 0.75 to 0.9, but was approved by ear, so it stays until the owner decides.
 - 2026-12-23 **The engines of build 14 are replaced** (owner decision). They were the first version, from before the owner's listening tests.
+- 2026-12-23 **Wind is the calmer of two versions** (owner decision after comparing both). Its gusts are slow waves and swell by a factor, because an earlier hard floor in every lull sounded chopped. It lies at -26 LUFS, below the engines. Exported loops hold whole gusts: the slowest lasts 20 s, so 4 s loops of different seeds differed by up to 9 dB. The Wind of build 14 is gone.
 - 2026-12-23 **Ambiences are wide noise, slow random curves and single events.** The owner dislikes gritty flutter, hard onsets and wooden resonances, so beds use wide bands, level changes come from curves below a few hertz, and every drop or crackle swells in. The curves (`Wander`) never repeat and start at rest, so a sound opens calmly. Events come from their own random streams with a fixed number of draws, so sliders do not reshuffle them. Sources, mostly read as search summaries, with our own values throughout:
   - Rain and wind built from noise, gusts and single drop impulses, as in Farnell's Designing Sound practicals (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html, practical18.html).
   - Water drops as bubbles whose pitch rises while they fade, after van den Doel's liquid sounds, summarized in https://gamma.cs.unc.edu/SoundingLiquids/soundingliquids.pdf.
@@ -64,7 +65,7 @@
 ## Open issues
 
 - The V8 with weaker echoes needs the owner's listening test.
-- Wind and Howl vary by 10 to 20 dB with their gusts, so a short exported loop may catch a lull or a surge.
+- Howl varies by 10 to 20 dB with its gusts, so a short exported loop may catch a lull or a surge.
 - Early echoes should become switchable for games that add their own room.
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
 - On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
