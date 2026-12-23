@@ -35,7 +35,7 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 
 - [x] Smoothed live macros and note-off
 - [ ] Wind / Ambience
-- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Superbike, Rumble (V8 and Superbike wait for the owner's listening test)
+- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Superbike, Rumble (the faster V8 waits for the owner's listening test)
 - [x] Seamless loop export
 
 This completes the MVP.
