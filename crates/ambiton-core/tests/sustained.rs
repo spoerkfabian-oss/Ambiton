@@ -15,8 +15,12 @@ fn limits(category: Category) -> Limits {
     Limits {
         category,
         seconds: (3.9, 4.1),
-        // Rumble at its lowest and calmest is a far-off murmur.
-        floor: |_| 0.02,
+        floor: match category {
+            // Wind lies behind other sounds.
+            Category::Ambience => |variant| if variant == 0 { 0.02 } else { 0.05 },
+            // Rumble at its lowest and calmest is a far-off murmur.
+            _ => |variant| if variant == 5 { 0.02 } else { 0.04 },
+        },
         ends_silent: false,
         quiet_start: false,
     }
@@ -307,7 +311,7 @@ fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
 }
 
 #[test]
-fn a_v8_never_drops_out_while_it_revs_up() {
+fn a_v8_does_not_jump_in_loudness_while_it_revs_up() {
     let mut patch = patch(Category::Engines, 1);
     let levels: Vec<_> = (0..=20)
         .map(|i| {

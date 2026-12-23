@@ -10,7 +10,7 @@ use crate::strike::limit;
 /// Samples between updates of the filters.
 const CONTROL: u32 = 16;
 const BANDS: usize = 3;
-/// Brings the default sound to the loudness that all sustained sounds share.
+/// Brings the default sound to -26 LUFS, below the engines.
 const LEVEL: f32 = 0.12;
 
 pub struct Wind {

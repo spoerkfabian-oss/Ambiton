@@ -22,7 +22,8 @@
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
   - `volumeMin` to `volumeMax`: 1 minus "Random volume" to 1, so nothing gets louder than exported.
   - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
-  - `priority` and `maxInstances`: "Priority" and "At once". `noRepeat` is always true, `limitMode` always `steal`.
+  - `priority` and `maxInstances`: "Priority" and "At once". Loops get at least 192 and no limit, because Ungine does not restart one that had to give way. `noRepeat` is always true, `limitMode` always `steal`.
+  - After Cancel or an error, the sounds of this export are deleted again. Loose WAV files stay.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, ambiences included (engines: see their own entries). An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
@@ -64,7 +65,8 @@
 
 ## Open issues
 
-- The V8 with weaker echoes needs the owner's listening test.
+- The V8 with weaker echoes needs the owner's listening test. It still gets about 5 dB quieter between Pitch 0.6 and 0.9.
+- Wind is about 7 dB quieter than Howl, Rain and Fire at default sliders. The owner decides whether they should match.
 - Howl varies by 10 to 20 dB with its gusts, so a short exported loop may catch a lull or a surge.
 - Early echoes should become switchable for games that add their own room.
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
@@ -78,6 +80,7 @@
 - Removing Ambiton on Windows leaves the `.ambiton` file type registered: the uninstaller template of cargo-packager 0.11.8 looks for a field that does not exist.
 - Every double-click on a preset opens another window. All windows share their settings, the last one closed wins. The Windows setup closes all of them during an update, which can cut off an export.
 - Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by up to 14 %.
+- Wind loops of 1 or 2 s pump, because their slowest gust has to fit in. From 4 s on they are calm.
 - Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
 - The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
