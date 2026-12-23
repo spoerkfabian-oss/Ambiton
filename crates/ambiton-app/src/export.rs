@@ -146,16 +146,22 @@ fn write_cue(
         bail!("{name}.ucue already exists, please choose another name");
     }
     let (result, sounds) = write_all(patches, folder, name, format, progress);
-    let result = match result {
-        Ok(count) if count == patches.len() => write_cue_file(&path, &cue, &sounds).map(|()| count),
-        Ok(_) => Ok(0),
-        Err(e) => Err(e),
-    };
-    if !matches!(result, Ok(count) if count > 0) {
-        for sound in &sounds {
-            // Created by this export, so nobody else misses it.
-            let _ = std::fs::remove_file(sound);
+    let result = result.and_then(|count| {
+        // Also asked for while the last sound was written.
+        if progress.cancel.load(Ordering::Relaxed) || count < patches.len() {
+            return Ok(0);
         }
+        write_cue_file(&path, &cue, &sounds).map(|()| count)
+    });
+    if matches!(result, Ok(count) if count > 0) {
+        return result;
+    }
+    // Created by this export, so nobody else misses them.
+    let left = sounds.iter().filter(|s| std::fs::remove_file(s).is_err());
+    let left = left.count();
+    if left > 0 {
+        let reason = result.map_or_else(|e| format!("{e:#}"), |_| "cancelled".into());
+        bail!("{reason}. {left} unfinished sounds called {name}_… could not be deleted");
     }
     result
 }
@@ -461,6 +467,45 @@ mod tests {
         let patches = [Patch::default()];
         assert!(write_cue(&patches, &folder, "a", FORMAT, CUE, &progress).is_err());
         assert_eq!(names(&folder), ["other.wav"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cancelling_during_the_last_sound_leaves_nothing_behind() {
+        let (root, folder) = project("cancel-last");
+        let patch = Patch {
+            category: Category::Engines,
+            ..Patch::default()
+        };
+        let format = Format {
+            loop_seconds: 30.0,
+            ..FORMAT
+        };
+        let export = Export::start(vec![patch], folder.clone(), "a".into(), format, Some(CUE));
+        // The sound takes far longer than this to compute.
+        std::thread::sleep(Duration::from_millis(10));
+        export.cancel();
+        let result = loop {
+            if let Some(result) = export.result() {
+                break result;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(result.unwrap(), 0);
+        assert!(names(&folder).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cue_that_cannot_be_written_leaves_no_sounds_behind() {
+        let (root, folder) = project("broken-cue");
+        // Looks free, but cannot be created.
+        std::os::unix::fs::symlink(folder.join("gone"), folder.join("step.ucue")).unwrap();
+        let patches = batch(&Patch::default(), 0.5, 3, 1);
+        let progress = Progress::default();
+        assert!(write_cue(&patches, &folder, "step", FORMAT, CUE, &progress).is_err());
+        assert_eq!(names(&folder), ["step.ucue"]);
         std::fs::remove_dir_all(root).unwrap();
     }
 

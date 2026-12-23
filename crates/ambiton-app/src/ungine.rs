@@ -9,6 +9,11 @@ const LONGEST_NAME: usize = 64;
 /// The folder as seen from the project, such as `Content/Sounds/Footsteps`.
 /// `None` if it is not inside the content of a project.
 pub fn content_path(folder: &Path) -> Option<String> {
+    // A link from elsewhere may lead into a project.
+    direct_path(folder).or_else(|| direct_path(&folder.canonicalize().ok()?))
+}
+
+fn direct_path(folder: &Path) -> Option<String> {
     let project = folder
         .ancestors()
         .filter(|path| path.file_name().is_some_and(|name| name == "Content"))
@@ -73,6 +78,12 @@ pub mod tests {
             path(&nested).as_deref(),
             Some("Content/Sounds/Footsteps/Content")
         );
+        #[cfg(unix)]
+        {
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&sounds, &link).unwrap();
+            assert_eq!(path(&link).as_deref(), Some("Content/Sounds/Footsteps"));
+        }
         std::fs::remove_file(root.join("Game.ungineproj")).unwrap();
         assert_eq!(path(&sounds), None);
         std::fs::remove_dir_all(root).unwrap();

@@ -7,6 +7,8 @@ use serde::Serialize;
 
 /// The first sound is the one the user made, so it plays a little more often.
 const ORIGINAL_WEIGHT: f32 = 1.5;
+/// Loops are at least this important, above the usual 128.
+const LOOP_PRIORITY: u8 = 192;
 
 /// How the engine plays a cue.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,10 +33,10 @@ impl Cue {
             Category::Ambience | Category::Engines => ((1.0, 1.0), (1.0, 1.0)),
         };
         // A loop that had to give way would not come back.
-        let max_instances = if category.is_sustained() {
-            0
+        let (priority, max_instances) = if category.is_sustained() {
+            (priority.max(LOOP_PRIORITY), 0)
         } else {
-            max_instances
+            (priority, max_instances)
         };
         Self {
             volume,
@@ -148,8 +150,9 @@ mod tests {
     #[test]
     fn every_kind_of_sound_gets_fitting_ranges() {
         for category in Category::ALL {
-            let cue = Cue::new(category, 200, 8);
-            assert_eq!(cue.priority, 200);
+            let cue = Cue::new(category, 64, 8);
+            let least = if category.is_sustained() { 192 } else { 64 };
+            assert_eq!(cue.priority, least);
             for (low, high) in [cue.volume, cue.pitch] {
                 assert!(0.8 <= low && low <= high && high <= 1.1, "{category:?}");
             }

@@ -41,7 +41,7 @@ impl Default for CueSettings {
 }
 
 impl CueSettings {
-    /// Brings values from an edited or damaged file back into range.
+    /// Brings numbers from an edited file back into range.
     pub fn sanitized(mut self) -> Self {
         self.count = self.count.clamp(1, MOST_VARIATIONS);
         self.max_instances = self.max_instances.min(MOST_INSTANCES);
@@ -70,18 +70,18 @@ impl CueSettings {
         ui.add(Slider::new(&mut self.count, 1..=MOST_VARIATIONS));
         ui.end_row();
 
-        ui.label("Priority");
-        ui.horizontal(|ui| {
-            for (value, name) in PRIORITIES {
-                ui.selectable_value(&mut self.priority, value, name);
-            }
-        })
-        .response
-        .on_hover_text("If too many sounds play at once, the least important ones stop");
-        ui.end_row();
-
-        // Loops play until the game stops them, so nothing may push them out.
+        // Nothing may push out a loop, so there is nothing to choose for it.
         if !patch.category.is_sustained() {
+            ui.label("Priority");
+            ui.horizontal(|ui| {
+                for (value, name) in PRIORITIES {
+                    ui.selectable_value(&mut self.priority, value, name);
+                }
+            })
+            .response
+            .on_hover_text("If too many sounds play at once, the least important ones stop");
+            ui.end_row();
+
             ui.label("At most at once");
             let slider = Slider::new(&mut self.max_instances, 0..=MOST_INSTANCES);
             ui.add(slider.custom_formatter(|value, _| match value {
