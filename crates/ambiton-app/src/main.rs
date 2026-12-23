@@ -2,12 +2,15 @@
 
 mod app;
 mod audio;
+mod audio_window;
 mod dialogs;
 mod drawing;
 mod export;
 mod export_window;
+mod history;
 mod presets;
 mod preview;
+mod settings;
 mod update;
 
 /// Debug builds abort if the audio callback touches the heap.
@@ -31,6 +34,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "ambiton",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
     )
 }

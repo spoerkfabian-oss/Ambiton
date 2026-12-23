@@ -36,13 +36,13 @@ pub fn waveform(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {
         format!("{:.2} s", preview.seconds)
     };
     let peak_db = 20.0 * preview.peak.max(1.0e-5).log10();
-    painter.text(
-        rect.right_top() + Vec2::new(-8.0, 6.0),
-        Align2::RIGHT_TOP,
-        format!("{length}   peak {peak_db:.1} dBFS"),
-        FontId::proportional(13.0),
-        MUTED,
-    );
+    // On its own background, because loud sounds fill the whole picture.
+    let text = format!("{length}   peak {peak_db:.1} dBFS");
+    let text = painter.layout_no_wrap(text, FontId::proportional(13.0), Color32::LIGHT_GRAY);
+    let corner = rect.right_top() + Vec2::new(-10.0, 6.0);
+    let place = Align2::RIGHT_TOP.anchor_size(corner, text.size());
+    painter.rect_filled(place.expand(4.0), 4.0, Color32::from_black_alpha(190));
+    painter.galley(place.min, text, Color32::LIGHT_GRAY);
 }
 
 pub fn spectrum(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {

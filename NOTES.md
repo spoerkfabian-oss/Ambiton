@@ -14,6 +14,8 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
+- 2026-12-23 **All one-shot sounds are approved** (Impacts, Whooshes, UI, Sci-Fi). Do not change how they sound without asking the owner.
+- 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
 - 2026-12-23 **Stone no longer rings.** The owner heard wood twice. Colliding stones radiate mostly as rigid bodies, at about 4 kHz for 19 mm and 1 kHz for 75 mm spheres (Jonys 1976, as cited in https://hess.copernicus.org/articles/22/767/2018/, read as a search summary). That compact stones ring only above hearing is our own estimate. From prototypes the owner chose the flint, a little lower (Stone), and the soft one with chips (Rubble).
 - 2026-12-23 **Whooshes after the first listening test.** Swipe and Heavy are approved, do not change them. Sword sounded like a stick, so it lost its low bands and gained singing steel. Fly-by was too gritty: narrow noise bands flutter by themselves, so they are wide now.
 - 2026-12-23 **Footstep approved at Grit 0.2.** That sound is now the default: the slider is bent so that 0.4 gives it.
@@ -33,7 +35,7 @@
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
 - On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
 - File dialogs are untested on real Windows and Linux desktops.
-- Stone, Rubble, Sword and Fly-by need the owner's listening test. UI and Sci-Fi sounds have not been judged yet.
+- Choosing another output device and buffer size is untested on real hardware.
 - Losing and reconnecting the audio device is untested on real hardware.
 
 ## Known limits

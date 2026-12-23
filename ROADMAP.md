@@ -42,7 +42,9 @@ This completes the MVP.
 
 ### Phase 5: Polish and release
 
-- [ ] Undo / redo, A/B compare, factory presets
-- [ ] Audio device and buffer size selection
+- [x] Undo / redo
+- [x] Audio device and buffer size selection
+- [x] Remember settings between starts
+- [ ] A/B compare, factory presets
 - [ ] Oversampled saturation
 - [x] License: MIT OR Apache-2.0

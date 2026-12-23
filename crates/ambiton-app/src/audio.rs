@@ -2,12 +2,52 @@
 
 use ambiton_core::engine::{Controller, Engine, engine};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
+use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedBufferSize};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Frames mixed at a time. The buffer lives inside the callback closure.
 const BLOCK: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeviceName {
+    /// Stays the same between starts.
+    pub id: String,
+    pub name: String,
+}
+
+/// Where sound goes. `None` leaves the choice to the system.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Output {
+    pub device: Option<DeviceName>,
+    /// Samples per callback.
+    pub buffer: Option<u32>,
+}
+
+/// All devices that can play. May take a while.
+pub fn output_devices() -> Vec<DeviceName> {
+    let Ok(devices) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = devices
+        .filter_map(|device| {
+            Some(DeviceName {
+                id: device.id().ok()?.to_string(),
+                name: device.description().ok()?.name().to_owned(),
+            })
+        })
+        .collect();
+    // One card can offer several ways in, all with the same name.
+    let names: Vec<_> = found.iter().map(|d| d.name.clone()).collect();
+    for device in &mut found {
+        if names.iter().filter(|name| **name == device.name).count() > 1 {
+            device.name = format!("{} ({})", device.name, device.id);
+        }
+    }
+    found
+}
 
 /// Set by the stream's error callback, read by the UI.
 #[derive(Default)]
@@ -25,13 +65,30 @@ pub struct Audio {
 }
 
 impl Audio {
-    pub fn open(volume: f32) -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or("No audio output device found")?;
+    pub fn open(volume: f32, output: &Output) -> Result<Self, String> {
+        let host = cpal::default_host();
+        let device = match &output.device {
+            // Playing elsewhere without a word would be confusing.
+            Some(wanted) => wanted
+                .id
+                .parse()
+                .ok()
+                .and_then(|id| host.device_by_id(&id))
+                .ok_or_else(|| format!("{} is not connected", wanted.name))?,
+            None => host
+                .default_output_device()
+                .ok_or("No audio output device found")?,
+        };
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
         let format = supported.sample_format();
-        let config: cpal::StreamConfig = supported.into();
+        let buffer = output.buffer.map(|frames| match supported.buffer_size() {
+            SupportedBufferSize::Range { min, max } => frames.max(*min).min(*max),
+            SupportedBufferSize::Unknown => frames,
+        });
+        let mut config: cpal::StreamConfig = supported.into();
+        if let Some(frames) = buffer {
+            config.buffer_size = BufferSize::Fixed(frames);
+        }
 
         let (controller, engine) = engine(config.sample_rate as f32, volume);
         let health = Arc::new(Health::default());

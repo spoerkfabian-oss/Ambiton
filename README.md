@@ -28,7 +28,8 @@ cargo run --release
 ## Use
 
 - Pick a sound, move the sliders. **Space** plays it.
-- **Randomize** (R) gives a new sound of the same kind, **Undo** brings the old one back.
+- **Randomize** (R) gives a new sound of the same kind, **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) go back and forth.
+- **Wind / Ambience** plays until you press Space again, and follows the sliders while it plays. It is exported as a seamless loop.
 - **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
 - **Presets** are small JSON files you can share.
 

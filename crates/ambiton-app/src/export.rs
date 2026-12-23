@@ -4,6 +4,7 @@
 use ambiton_core::patch::Patch;
 use ambiton_core::render::{render, render_loop};
 use anyhow::{Context, anyhow, bail};
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -12,19 +13,31 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Depth {
     Bits16,
     Bits24,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Format {
     pub sample_rate: u32,
     pub depth: Depth,
     pub stereo: bool,
     /// Length of sustained sounds, which are written as seamless loops.
     pub loop_seconds: f32,
+}
+
+impl Default for Format {
+    fn default() -> Self {
+        Self {
+            sample_rate: 48_000,
+            depth: Depth::Bits24,
+            stereo: true,
+            loop_seconds: 8.0,
+        }
+    }
 }
 
 #[derive(Default)]

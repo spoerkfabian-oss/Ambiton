@@ -1,7 +1,7 @@
 //! A playing instance of a patch. New generators are added to [`Generator`];
 //! enum dispatch keeps every voice inline and heap-free.
 
-use crate::dsp::lerp;
+use crate::dsp::{flush, lerp};
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
 use crate::generators::laser::Laser;
@@ -115,7 +115,7 @@ impl Voice {
                     live.countdown = TUNE_INTERVAL;
                     for param in Param::ALL {
                         let (now, goal) = (live.patch.get(param), live.target.get(param));
-                        live.patch.set(param, lerp(now, goal, live.coef));
+                        live.patch.set(param, flush(lerp(now, goal, live.coef)));
                     }
                     if let Generator::Wind(g) = &mut self.generator {
                         g.tune(&live.patch);

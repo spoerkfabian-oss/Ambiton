@@ -1,32 +1,37 @@
-use crate::audio::Audio;
+use crate::audio::{Audio, Output};
+use crate::audio_window::AudioWindow;
 use crate::drawing;
 use crate::export_window::ExportWindow;
+use crate::history::History;
 use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
+use crate::settings::Settings;
 use crate::update::Updater;
 use ambiton_core::dsp::Rng;
 use ambiton_core::patch::{Category, Param, Patch};
+use ambiton_core::preset::to_json;
 use ambiton_core::variation::randomize;
-use eframe::egui::{self, Button, CentralPanel, Color32, Key, Panel, RichText, Slider, Vec2};
+use eframe::egui::{
+    self, Button, CentralPanel, Color32, Key, Modifiers, Panel, RichText, Slider, Vec2,
+};
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
 pub const MUTED: Color32 = Color32::from_gray(150);
 
-/// Sounds that can be brought back with Undo.
-const HISTORY: usize = 100;
+/// Name of the settings in the storage of eframe.
+const SETTINGS_KEY: &str = "settings";
 
 pub struct App {
     patch: Patch,
-    /// Earlier sounds, newest last.
-    history: Vec<Patch>,
-    /// The sound before the edit in progress, such as a slider being dragged.
-    before_edit: Option<Patch>,
+    history: History,
     rng: Rng,
     /// The sustained sound that is playing and follows the sliders.
     live: Option<Patch>,
     volume: f32,
     auto_play: bool,
     audio: Result<Audio, String>,
+    output: Output,
+    audio_window: AudioWindow,
     worker: PreviewWorker,
     preview: Preview,
     presets: Presets,
@@ -35,39 +40,54 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let ctx = &cc.egui_ctx;
         ctx.set_theme(egui::Theme::Dark);
         ctx.all_styles_mut(|style| {
             style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.55);
             style.spacing.item_spacing = Vec2::new(10.0, 8.0);
         });
-        let patch = Patch::default();
-        let volume = 0.8;
+        let stored = cc.storage.and_then(|s| s.get_string(SETTINGS_KEY));
+        let settings = Settings::from_text(&stored.unwrap_or_default());
+        let patch = settings.sound();
         let worker = PreviewWorker::spawn(ctx.clone());
         worker.request(patch);
         let mut updater = Updater::default();
         updater.check_at_start();
         Self {
             patch,
-            history: Vec::new(),
-            before_edit: None,
+            history: History::default(),
             live: None,
             rng: Rng::new(clock_seed()),
-            volume,
-            auto_play: true,
-            audio: Audio::open(volume),
+            volume: settings.volume,
+            auto_play: settings.auto_play,
+            audio: Audio::open(settings.volume, &settings.output),
+            output: settings.output,
+            audio_window: AudioWindow::default(),
             worker,
             preview: Preview::default(),
             presets: Presets::default(),
-            export: ExportWindow::default(),
+            export: ExportWindow::new(settings.export),
             updater,
         }
     }
 
     fn play(&mut self) {
-        if let Ok(audio) = &mut self.audio {
-            audio.controller.play(self.patch);
+        if let Ok(audio) = &mut self.audio
+            && audio.controller.play(self.patch)
+        {
             self.live = self.patch.category.is_sustained().then_some(self.patch);
+        }
+    }
+
+    fn stop(&mut self) {
+        let heard = match &mut self.audio {
+            Ok(audio) => audio.controller.stop(),
+            Err(_) => true,
+        };
+        // If the audio thread is stuck, the sound will go on.
+        if heard {
+            self.live = None;
         }
     }
 
@@ -86,8 +106,8 @@ impl App {
         }
         if *live != self.patch
             && let Ok(audio) = &mut self.audio
+            && audio.controller.tune(self.patch.params)
         {
-            audio.controller.tune(self.patch.params);
             *live = self.patch;
         }
         true
@@ -100,23 +120,28 @@ impl App {
         }
     }
 
-    /// Makes Undo able to bring `patch` back.
-    fn remember(&mut self, patch: Patch) {
-        if self.history.len() == HISTORY {
-            self.history.remove(0);
-        }
-        self.history.push(patch);
-    }
-
     fn replace_patch(&mut self, patch: Patch) {
-        self.remember(self.patch);
+        self.history.replace(&self.patch);
         self.show_patch(patch);
     }
 
     fn undo(&mut self) {
-        if let Some(patch) = self.history.pop() {
+        if let Some(patch) = self.history.undo(&self.patch) {
             self.show_patch(patch);
         }
+    }
+
+    fn redo(&mut self) {
+        if let Some(patch) = self.history.redo(&self.patch) {
+            self.show_patch(patch);
+        }
+    }
+
+    fn open_audio(&mut self) {
+        self.live = None;
+        // Closed first, because some devices accept only one stream.
+        self.audio = Err("Opening".into());
+        self.audio = Audio::open(self.volume, &self.output);
     }
 
     fn show_patch(&mut self, patch: Patch) {
@@ -128,13 +153,6 @@ impl App {
     fn randomize(&mut self) {
         let patch = randomize(&self.patch, &mut self.rng);
         self.replace_patch(patch);
-    }
-
-    fn stop(&mut self) {
-        if let Ok(audio) = &mut self.audio {
-            audio.controller.stop();
-        }
-        self.live = None;
     }
 
     fn categories(&mut self, ui: &mut egui::Ui) {
@@ -150,7 +168,7 @@ impl App {
                 .on_disabled_hover_text("Coming in a later phase");
             if response.clicked() && !selected {
                 self.stop();
-                self.remember(self.patch);
+                self.history.replace(&self.patch);
                 self.patch = Patch {
                     category,
                     ..Patch::default()
@@ -202,7 +220,7 @@ impl App {
                 }
             }
             if reconnect {
-                self.audio = Audio::open(self.volume);
+                self.open_audio();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let slider = Slider::new(&mut self.volume, 0.0..=1.0).show_value(false);
@@ -217,6 +235,9 @@ impl App {
                     self.updater.check_now();
                 }
                 ui.colored_label(MUTED, Updater::build_label());
+                if ui.button("Audio settings").clicked() {
+                    self.audio_window.open(ui.ctx());
+                }
             });
         });
         ui.add_space(4.0);
@@ -224,9 +245,7 @@ impl App {
 
     fn editor(&mut self, ui: &mut egui::Ui) {
         let before = self.patch;
-        let mut changed = false;
-        // Set when an edit is complete, so a drag triggers one sound, not many.
-        let mut committed = false;
+        let mut replay = false;
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -236,8 +255,7 @@ impl App {
                     .min_size(Vec2::new(84.0, 32.0));
                 if ui.add(button).clicked() {
                     self.patch.variant = i as u8;
-                    changed = !selected;
-                    committed = true;
+                    replay = true;
                 }
             }
         });
@@ -260,18 +278,28 @@ impl App {
                 );
                 ui.spacing_mut().slider_width = ui.available_width() - 70.0;
                 ui.spacing_mut().interact_size.y = 34.0;
-                let (response, moved) = macro_slider(ui, self.patch.get(param));
-                if let Some(value) = moved {
+                if let Some(value) = macro_slider(ui, self.patch.get(param)) {
                     self.patch.set(param, value);
-                    changed = true;
-                    committed |= !response.dragged();
                 }
-                committed |= response.drag_stopped();
             });
         }
 
+        if self.patch != before {
+            self.history.edit(before);
+            self.worker.request(self.patch);
+            self.follow();
+        }
+        // A drag or a held arrow key is one step and triggers one sound.
+        if self.history.is_editing() && !ui.input(is_holding) {
+            self.history.finish_edit(&self.patch);
+            replay = true;
+        }
+        if replay {
+            self.play_edit();
+        }
+
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let big = |text: &str| {
                 let text = RichText::new(text).size(20.0).strong();
                 Button::new(text.color(Color32::BLACK))
@@ -292,31 +320,37 @@ impl App {
             if ui.add(big("Randomize")).on_hover_text(tip).clicked() {
                 self.randomize();
             }
-            let undo = ui.add_enabled(!self.history.is_empty(), plain("Undo"));
+            let undo = ui.add_enabled(self.history.can_undo(), plain("Undo"));
             if undo
-                .on_hover_text("Back to the sound before the last change")
+                .on_hover_text("Back to the sound before the last change (Ctrl+Z)")
                 .clicked()
             {
                 self.undo();
             }
+            let redo = ui.add_enabled(self.history.can_redo(), plain("Redo"));
+            if redo.on_hover_text("Ctrl+Y").clicked() {
+                self.redo();
+            }
             ui.checkbox(&mut self.auto_play, "Play on change");
         });
-
-        if changed {
-            self.before_edit.get_or_insert(before);
-            self.worker.request(self.patch);
-            self.follow();
-        }
-        if committed && let Some(patch) = self.before_edit.take() {
-            self.remember(patch);
-        }
-        if committed {
-            self.play_edit();
-        }
     }
 }
 
 impl eframe::App for App {
+    /// Called every 30 seconds and on exit.
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let settings = Settings {
+            volume: self.volume,
+            auto_play: self.auto_play,
+            output: self.output.clone(),
+            export: self.export.settings.clone(),
+            sound: to_json(&self.patch),
+        };
+        if let Some(text) = settings.to_text() {
+            storage.set_string(SETTINGS_KEY, text);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(preview) = self.worker.latest() {
             self.preview = preview;
@@ -325,6 +359,8 @@ impl eframe::App for App {
             self.audio = Err("Output device disconnected".into());
             self.live = None;
         }
+        // Sends slider values again that a full queue has refused.
+        self.follow();
         if let Some(patch) = self.presets.poll() {
             self.replace_patch(patch);
         }
@@ -333,14 +369,28 @@ impl eframe::App for App {
         }
         // Works while a slider or button has focus, but not while typing a value.
         if !ctx.text_edit_focused() {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
+            if ctx.input_mut(|i| take_fresh(i, Key::Space)) {
                 if self.live.is_some() {
                     self.stop();
                 } else {
                     self.play();
                 }
             }
-            if ctx.input_mut(take_fresh_r) {
+            // The longer shortcut first, because the shorter one ignores Shift.
+            let redo_keys = [
+                (Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
+                (Modifiers::COMMAND, Key::Y),
+            ];
+            if redo_keys
+                .iter()
+                .any(|&(modifiers, key)| ctx.input_mut(|i| i.consume_key(modifiers, key)))
+            {
+                self.redo();
+            }
+            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+                self.undo();
+            }
+            if ctx.input_mut(|i| take_fresh(i, Key::R)) {
                 self.randomize();
             }
         }
@@ -356,22 +406,36 @@ impl eframe::App for App {
             .show(ui, |ui| self.categories(ui));
         CentralPanel::default().show(ui, |ui| self.editor(ui));
         self.export.show(ui.ctx(), &self.patch);
+        if self.audio_window.show(ui.ctx(), &mut self.output) {
+            self.open_audio();
+        }
         self.updater.show(ui.ctx());
     }
 }
 
-/// Takes R from the input, without the repeats of a held key: they would flush
-/// the undo history.
-fn take_fresh_r(input: &mut egui::InputState) -> bool {
+/// Whether the user is still busy with a slider.
+fn is_holding(input: &egui::InputState) -> bool {
+    let arrows = [
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::ArrowUp,
+        Key::ArrowDown,
+    ];
+    input.pointer.any_down() || arrows.iter().any(|&key| input.key_down(key))
+}
+
+/// Takes a key press from the input. Repeats of a held key are dropped: they
+/// would start and stop a sound in turn, or flush the undo history.
+fn take_fresh(input: &mut egui::InputState, wanted: Key) -> bool {
     let mut fresh = false;
     input.events.retain(|event| match event {
         egui::Event::Key {
-            key: Key::R,
+            key,
             pressed: true,
             repeat,
             modifiers,
             ..
-        } if modifiers.is_none() => {
+        } if *key == wanted && modifiers.is_none() => {
             fresh |= !repeat;
             false
         }
@@ -388,7 +452,7 @@ pub fn clock_seed() -> u64 {
 
 /// A slider for a value in 0..1, shown in percent. Returns the new value only if
 /// the user changed it.
-fn macro_slider(ui: &mut egui::Ui, value: f32) -> (egui::Response, Option<f32>) {
+fn macro_slider(ui: &mut egui::Ui, value: f32) -> Option<f32> {
     // The slider rounds to whole percent and calls that a change. Dividing and
     // multiplying by 100 is not exact, so some values would change forever, and
     // each change plays the sound again.
@@ -398,9 +462,8 @@ fn macro_slider(ui: &mut egui::Ui, value: f32) -> (egui::Response, Option<f32>) 
         .fixed_decimals(0)
         .suffix("%")
         .trailing_fill(true);
-    let response = ui.add(slider);
-    let moved = (percent != shown).then_some(percent / 100.0);
-    (response, moved)
+    ui.add(slider);
+    (percent != shown).then_some(percent / 100.0)
 }
 
 #[cfg(test)]
@@ -415,8 +478,7 @@ mod tests {
             for i in 0..=1_000 {
                 let mut value = i as f32 / 1_000.0;
                 for _ in 0..3 {
-                    let (_, moved) = macro_slider(ui, value);
-                    if let Some(new) = moved {
+                    if let Some(new) = macro_slider(ui, value) {
                         restless.push((i, new));
                         value = new;
                     }
