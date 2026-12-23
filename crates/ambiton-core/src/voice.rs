@@ -2,13 +2,15 @@
 //! enum dispatch keeps every voice inline and heap-free.
 
 use crate::dsp::{flush, lerp};
+use crate::generators::ambience::Ambience;
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
 use crate::generators::laser::Laser;
+use crate::generators::motor::{Design, Motor};
+use crate::generators::rumble::Rumble;
 use crate::generators::stone::{Kind, Stone};
 use crate::generators::ui::Ui;
 use crate::generators::whoosh::Whoosh;
-use crate::generators::wind::Wind;
 use crate::patch::{Category, PARAM_COUNT, Param, Patch};
 
 #[allow(clippy::large_enum_variant)] // Boxing would allocate on the audio thread.
@@ -20,7 +22,9 @@ enum Generator {
     Whoosh(Whoosh),
     Ui(Ui),
     Laser(Laser),
-    Wind(Wind),
+    Ambience(Ambience),
+    Motor(Motor),
+    Rumble(Rumble),
 }
 
 /// Samples between two looks at the sliders of a sustained sound.
@@ -68,8 +72,14 @@ impl Voice {
             Category::Whooshes => Generator::Whoosh(Whoosh::new(patch, sample_rate)),
             Category::Ui => Generator::Ui(Ui::new(patch, sample_rate)),
             Category::SciFi => Generator::Laser(Laser::new(patch, sample_rate)),
-            Category::Ambience => Generator::Wind(Wind::new(patch, sample_rate)),
-            Category::Engines => Generator::Silent,
+            Category::Ambience => Generator::Ambience(Ambience::new(patch, sample_rate)),
+            Category::Engines => match patch.variant {
+                0 => Generator::Motor(Motor::new(&Design::CAR, patch, sample_rate)),
+                1 => Generator::Motor(Motor::new(&Design::V8, patch, sample_rate)),
+                2 => Generator::Motor(Motor::new(&Design::TRUCK, patch, sample_rate)),
+                3 => Generator::Motor(Motor::new(&Design::MOTORBIKE, patch, sample_rate)),
+                _ => Generator::Rumble(Rumble::new(patch, sample_rate)),
+            },
         };
         let live = patch.category.is_sustained().then(|| Live {
             patch: *patch,
@@ -93,10 +103,18 @@ impl Voice {
         }
     }
 
+    /// Call before the first frame if the sound will be cut into a loop of
+    /// `samples`. Sounds with a rhythm adjust it so that it fits.
+    pub fn fit_loop(&mut self, samples: usize) {
+        if let Generator::Motor(g) = &mut self.generator {
+            g.fit_loop(samples);
+        }
+    }
+
     pub fn is_finished(&self) -> bool {
         match &self.generator {
             Generator::Silent => true,
-            Generator::Wind(_) => false,
+            Generator::Ambience(_) | Generator::Motor(_) | Generator::Rumble(_) => false,
             Generator::Footstep(g) => g.is_finished(),
             Generator::Impact(g) => g.is_finished(),
             Generator::Stone(g) => g.is_finished(),
@@ -117,8 +135,11 @@ impl Voice {
                         let (now, goal) = (live.patch.get(param), live.target.get(param));
                         live.patch.set(param, flush(lerp(now, goal, live.coef)));
                     }
-                    if let Generator::Wind(g) = &mut self.generator {
-                        g.tune(&live.patch);
+                    match &mut self.generator {
+                        Generator::Ambience(g) => g.tune(&live.patch),
+                        Generator::Motor(g) => g.tune(&live.patch),
+                        Generator::Rumble(g) => g.tune(&live.patch),
+                        _ => {}
                     }
                 }
                 live.fade_in = (live.fade_in + live.fade_in_step).min(1.0);
@@ -134,7 +155,9 @@ impl Voice {
             Generator::Whoosh(g) => g.next_frame(),
             Generator::Ui(g) => g.next_frame(),
             Generator::Laser(g) => g.next_frame(),
-            Generator::Wind(g) => g.next_frame(),
+            Generator::Ambience(g) => g.next_frame(),
+            Generator::Motor(g) => g.next_frame(),
+            Generator::Rumble(g) => g.next_frame(),
         };
         frame.map(|v| v * gain)
     }

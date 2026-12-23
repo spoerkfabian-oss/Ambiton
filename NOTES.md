@@ -14,7 +14,8 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
-- 2026-12-23 **All one-shot sounds are approved** (Impacts, Whooshes, UI, Sci-Fi). Do not change how they sound without asking the owner.
+- 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
+- 2026-12-23 **All sounds are approved**, engines and ambiences included. An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
 - 2026-12-23 **Stone no longer rings.** The owner heard wood twice. Colliding stones radiate mostly as rigid bodies, at about 4 kHz for 19 mm and 1 kHz for 75 mm spheres (Jonys 1976, as cited in https://hess.copernicus.org/articles/22/767/2018/, read as a search summary). That compact stones ring only above hearing is our own estimate. From prototypes the owner chose the flint, a little lower (Stone), and the soft one with chips (Rubble).
 - 2026-12-23 **Whooshes after the first listening test.** Swipe and Heavy are approved, do not change them. Sword sounded like a stick, so it lost its low bands and gained singing steel. Fly-by was too gritty: narrow noise bands flutter by themselves, so they are wide now.
@@ -26,11 +27,23 @@
 - 2026-12-23 **A whoosh is noise in bands that follow one speed curve.** Vortex tones rise in proportion to the speed and get louder much faster (Strouhal rule), a sword has several tone sources along the blade, and the fly-by computes distance and Doppler shift from a straight path. Based on search summaries of the aeroacoustic models by Selfridge, Moffat and Reiss (https://pearl.plymouth.ac.uk/handle/10026.1/16546, https://napier-repository.worktribe.com/output/3025510/sound-synthesis-of-objects-swinging-through-air-using-physical-models); band frequencies and levels are our own.
 - 2026-12-23 **UI pitches are C major pentatonic in 12-TET.** Size shifts by scale notes too, so no slider goes out of tune, and seeds only change the colour. Lengths stay within 30 to 400 ms. Short, gentle error sounds follow https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-sound and https://m2.material.io/design/sound/applying-sound-to-ui.html (search summaries).
 - 2026-12-23 **Sci-Fi uses sine FM with limited depth and polyBLEP pulses and saws** (https://mac.kaist.ac.kr/pubs/ValimakiPeknenNam-jasa2012.pdf, search summary). Oversampling was not needed for this.
+- 2026-12-23 **An engine is a train of pressure pulses, not a sum of sines.** Each cylinder fires once per two turns into a pipe that reflects the pulse, with noise that follows the pressure. Sources:
+  - Read in full: Doerfler and Wyse 2026, pulses, turbulence noise and feedback pipes (https://arxiv.org/abs/2603.09391), and their harmonic-plus-noise synthesizer (https://arxiv.org/abs/2603.07584).
+  - Read in part: SonoDyno (https://arxiv.org/abs/2611.06262). Equal pulses give only the firing order and its multiples, differences between cylinders fill the half orders, and load adds mostly high frequencies.
+  - Read as source code: https://github.com/DasEtwas/enginesound, which follows Baldan et al. 2015 (https://doi.org/10.1109/SIVE.2015.7361287). That paper itself could not be opened. No code was copied.
+  - Firing distances are those of common engines: cross-plane V8, 45 degree V-twin, even fours and sixes. Pipe lengths, pulse times, knock and levels are our own estimates, tuned by measured spectra.
+- 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
+- 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
+- 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
+- 2026-12-23 **Ambiences are wide noise, slow random curves and single events.** The owner dislikes gritty flutter, hard onsets and wooden resonances, so beds use wide bands, level changes come from curves below a few hertz, and every drop or crackle swells in. The curves (`Wander`) never repeat and start at rest, so a sound opens calmly. Events come from their own random streams with a fixed number of draws, so sliders do not reshuffle them. Sources, mostly read as search summaries, with our own values throughout:
+  - Rain and wind built from noise, gusts and single drop impulses, as in Farnell's Designing Sound practicals (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html, practical18.html).
+  - Water drops as bubbles whose pitch rises while they fade, after van den Doel's liquid sounds, summarized in https://gamma.cs.unc.edu/SoundingLiquids/soundingliquids.pdf.
+  - Howl pitch follows the wind speed, as vortex tones do (Strouhal rule, https://napier-repository.worktribe.com/output/3006170/physically-derived-synthesis-model-of-an-aeolian-tone). Each gap is a sine plus a noise band, because the sine alone sounded synthetic on paper and a narrow band alone flutters.
+  - The cave's echoes are a small feedback delay network running near 12 kHz, so a voice stays well below 64 KB at any sample rate.
 
 ## Open issues
 
-- Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
-
+- Wind and Howl vary by 10 to 20 dB with their gusts, so a short exported loop may catch a lull or a surge.
 - Early echoes should become switchable for games that add their own room.
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
 - On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
@@ -40,6 +53,8 @@
 
 ## Known limits
 
+- Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by up to 14 %.
+- Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
 - The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.
 - polyBLEP reduces aliasing but does not remove it; the highest Charge pitches keep a little.

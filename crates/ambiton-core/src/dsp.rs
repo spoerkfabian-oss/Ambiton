@@ -130,6 +130,38 @@ impl Rng {
     }
 }
 
+/// Slow waves of unrelated length that add up to an irregular drift, such as
+/// gusts of wind or an engine that hunts for its speed.
+#[derive(Clone, Debug)]
+pub struct Drift([(f32, f32); 4]);
+
+impl Drift {
+    /// Waves of about these frequencies. The seed detunes them.
+    pub fn new(hz: [f32; 4], rng: &mut Rng, sample_rate: f32) -> Self {
+        Self(hz.map(|hz| {
+            let hz = hz * lerp(0.8, 1.25, rng.unipolar());
+            (rng.unipolar(), hz / sample_rate)
+        }))
+    }
+
+    /// Makes every wave return to its start after `samples` at the usual pace.
+    pub fn fit_loop(&mut self, samples: f32) {
+        for (_, step) in &mut self.0 {
+            *step = (*step * samples).round().max(1.0) / samples;
+        }
+    }
+
+    /// Moves on by `samples` at `speed` times the usual pace. Returns -1 to 1.
+    pub fn advance(&mut self, samples: u32, speed: f32) -> f32 {
+        let mut sum = 0.0;
+        for (phase, step) in &mut self.0 {
+            *phase = (*phase + *step * speed * samples as f32).fract();
+            sum += 0.25 * (TAU * *phase).sin();
+        }
+        sum
+    }
+}
+
 /// Topology-preserving state-variable filter, stable up to just below Nyquist.
 #[derive(Clone, Debug)]
 pub struct Svf {
