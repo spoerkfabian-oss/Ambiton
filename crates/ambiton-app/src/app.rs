@@ -12,7 +12,8 @@ use ambiton_core::patch::{Category, Param, Patch};
 use ambiton_core::preset::to_json;
 use ambiton_core::variation::randomize;
 use eframe::egui::{
-    self, Button, CentralPanel, Color32, Key, Modifiers, Panel, RichText, Slider, Vec2,
+    self, Button, CentralPanel, Color32, ColorImage, Key, Modifiers, Panel, RichText, Slider,
+    TextureFilter, TextureHandle, TextureOptions, Vec2,
 };
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
@@ -22,6 +23,7 @@ pub const MUTED: Color32 = Color32::from_gray(150);
 const SETTINGS_KEY: &str = "settings";
 
 pub struct App {
+    logo: TextureHandle,
     patch: Patch,
     history: History,
     rng: Rng,
@@ -55,6 +57,7 @@ impl App {
         let mut updater = Updater::default();
         updater.check_at_start();
         Self {
+            logo: load_logo(ctx),
             patch,
             history: History::default(),
             live: None,
@@ -157,7 +160,10 @@ impl App {
 
     fn categories(&mut self, ui: &mut egui::Ui) {
         ui.add_space(12.0);
-        ui.label(RichText::new("Ambiton").size(26.0).strong().color(ACCENT));
+        ui.horizontal(|ui| {
+            ui.image((self.logo.id(), Vec2::splat(36.0)));
+            ui.label(RichText::new("Ambiton").size(26.0).strong().color(ACCENT));
+        });
         ui.add_space(12.0);
         for category in Category::ALL {
             let selected = self.patch.category == category;
@@ -411,6 +417,15 @@ impl eframe::App for App {
         }
         self.updater.show(ui.ctx());
     }
+}
+
+fn load_logo(ctx: &egui::Context) -> TextureHandle {
+    let icon = crate::icon();
+    let size = [icon.width as usize, icon.height as usize];
+    let image = ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+    // Drawn much smaller than it is, so it needs smooth shrinking.
+    let options = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
+    ctx.load_texture("logo", image, options)
 }
 
 /// Whether the user is still busy with a slider.
