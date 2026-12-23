@@ -75,7 +75,8 @@ impl Footstep {
         let pitch = patch.get(Param::Pitch);
         let size = patch.get(Param::Size);
         let decay = patch.get(Param::Decay);
-        let grit = patch.get(Param::Grit);
+        // The owner liked Grit 0.2 best, so that is now the default of 0.4.
+        let grit = patch.get(Param::Grit).powf(1.756_5);
         let intensity = patch.get(Param::Intensity);
         let mut rng = Rng::new(patch.seed);
 
@@ -102,6 +103,10 @@ impl Footstep {
             Svf::new(low_edge, 0.6, sample_rate),
             Svf::new(high_edge, 0.6, sample_rate),
         );
+        let rub_level = lerp(0.14, 1.4, grit * grit);
+        // Under quiet friction the heel must be quieter too, or it stands out as a
+        // thud. The step the owner approved is at 0.19.
+        let heel_balance = (rub_level / 0.19).min(1.0);
         let unevenness_hz = 90.0;
         let rumble_cut = Svf::new(75.0, 0.7, sample_rate);
         Self {
@@ -115,12 +120,12 @@ impl Footstep {
                 Svf::new(300.0 * tone, 0.6, sample_rate),
                 Svf::new(1_100.0 * tone, 0.6, sample_rate),
             ),
-            contact_level: HEEL_LEVEL * noise_rate,
+            contact_level: HEEL_LEVEL * heel_balance * noise_rate,
             heel: Phase::new(0.0, 0.065 * time * octaves(decay, 1.2), sample_rate),
             roll: Phase::new(0.02 * time, ball_start + 0.04 * time, sample_rate),
             ball,
             friction: [edges.clone(), edges],
-            friction_level: lerp(0.14, 1.4, grit * grit) * noise_rate,
+            friction_level: rub_level * noise_rate,
             unevenness: Svf::new(unevenness_hz, 0.7, sample_rate),
             // Brings the filtered noise back to a spread of about 1.
             unevenness_gain: (sample_rate / unevenness_hz).sqrt(),

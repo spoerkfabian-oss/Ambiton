@@ -1,8 +1,8 @@
 //! Two stones knocked together.
 //!
 //! Stone barely rings. What we hear is one hard contact, which lasts a fraction
-//! of a millisecond, a few milliseconds of dense resonance, and one or two much
-//! weaker touches afterwards. Touches that follow closely on each other merge
+//! of a millisecond, a few milliseconds of dense resonance, and two much weaker
+//! touches afterwards. Touches that follow closely on each other merge
 //! into the sound of dragging, resonances around 1 kHz turn it into wood, and a
 //! low thud into a game punch.
 
@@ -121,7 +121,8 @@ impl Stone {
             fade_out: FADE_OUT_SECONDS * sample_rate,
             sample_rate,
             grain_rng: Rng::new(patch.seed ^ GRAIN_STREAM),
-            grain: 1.5 * grit,
+            // White noise leaves less in the audible band at higher rates.
+            grain: 1.5 * grit * (sample_rate / 48_000.0).sqrt(),
             body,
             contact: Contact::default(),
             contact_seconds,
