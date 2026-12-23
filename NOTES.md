@@ -59,6 +59,8 @@
 
 ## Known limits
 
+- Removing Ambiton on Windows leaves the `.ambiton` file type registered: the uninstaller template of cargo-packager 0.11.8 looks for a field that does not exist.
+- Every double-click on a preset opens another window. All windows share their settings, the last one closed wins. The Windows setup closes all of them during an update, which can cut off an export.
 - Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by up to 14 %.
 - Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.

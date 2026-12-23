@@ -55,7 +55,13 @@ impl App {
         let settings = Settings::from_text(&stored.unwrap_or_default());
         let mut presets = Presets::default();
         let opened = preset.and_then(|path| presets.open(path));
-        let patch = opened.unwrap_or_else(|| settings.sound());
+        let last = settings.sound();
+        let patch = opened.unwrap_or(last);
+        let mut history = History::default();
+        if opened.is_some() {
+            // The last sound may not be saved anywhere else.
+            history.replace(&last);
+        }
         let worker = PreviewWorker::spawn(ctx.clone());
         worker.request(patch);
         let mut updater = Updater::default();
@@ -63,7 +69,7 @@ impl App {
         let mut app = Self {
             logo: load_logo(ctx),
             patch,
-            history: History::default(),
+            history,
             live: None,
             rng: Rng::new(clock_seed()),
             volume: settings.volume,
