@@ -1,5 +1,6 @@
 use crate::audio::Audio;
 use crate::preview::{Preview, PreviewWorker};
+use crate::update::Updater;
 use ambiton_core::patch::{Category, Param, Patch};
 use eframe::egui::{
     self, Align2, Button, CentralPanel, Color32, FontId, Key, Panel, Pos2, Rect, RichText, Sense,
@@ -16,6 +17,7 @@ pub struct App {
     audio: Result<Audio, String>,
     worker: PreviewWorker,
     preview: Preview,
+    updater: Updater,
 }
 
 impl App {
@@ -29,6 +31,8 @@ impl App {
         let volume = 0.8;
         let worker = PreviewWorker::spawn(ctx.clone());
         worker.request(patch);
+        let mut updater = Updater::default();
+        updater.check_at_start();
         Self {
             patch,
             volume,
@@ -36,6 +40,7 @@ impl App {
             audio: Audio::open(volume),
             worker,
             preview: Preview::default(),
+            updater,
         }
     }
 
@@ -79,6 +84,12 @@ impl App {
             match &self.audio {
                 Ok(audio) => {
                     ui.colored_label(MUTED, format!("Audio: {}", audio.description));
+                    if audio.dropouts() > 0 {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!("Dropouts: {}", audio.dropouts()),
+                        );
+                    }
                 }
                 Err(message) => {
                     ui.colored_label(ui.visuals().error_fg_color, format!("Audio: {message}"));
@@ -96,6 +107,11 @@ impl App {
                     audio.controller.set_volume(self.volume);
                 }
                 ui.label("Volume");
+                ui.separator();
+                if ui.button("Check for updates").clicked() {
+                    self.updater.check_now();
+                }
+                ui.colored_label(MUTED, Updater::build_label());
             });
         });
         ui.add_space(4.0);
@@ -201,6 +217,7 @@ impl eframe::App for App {
             .exact_size(210.0)
             .show(ui, |ui| self.categories(ui));
         CentralPanel::default().show(ui, |ui| self.editor(ui));
+        self.updater.show(ui.ctx());
     }
 }
 

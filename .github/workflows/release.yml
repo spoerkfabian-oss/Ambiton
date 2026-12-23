@@ -1,0 +1,136 @@
+name: Release
+
+# Every push to main becomes an update that installed copies offer to their users.
+# Pull requests that touch packaging build everything but publish nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - scripts/**
+      - Cargo.lock
+      - crates/ambiton-app/Cargo.toml
+      - crates/ambiton-app/build.rs
+      - crates/ambiton-app/src/update/**
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+# Only the publish job may write. Build scripts of dependencies never see that token.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Compiled into Ambiton and compared with the newest release.
+  AMBITON_BUILD: ${{ github.run_number }}
+
+jobs:
+  test:
+    # Pull requests run ci.yml by themselves.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-packager --locked
+      - name: Build the program and its setup
+        working-directory: crates/ambiton-app
+        run: cargo packager --release
+      - name: Collect the files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $setup = @(Get-ChildItem target/packages/*.exe)
+          if ($setup.Count -ne 1) { throw "expected one setup, found $($setup.Count)" }
+          Copy-Item $setup[0] dist/Ambiton-setup.exe
+          Copy-Item target/release/ambiton.exe Ambiton.exe
+          Compress-Archive Ambiton.exe dist/Ambiton-portable.zip
+      - name: The setup installs a copy that the updater recognizes
+        shell: pwsh
+        run: |
+          Start-Process dist/Ambiton-setup.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA, $env:ProgramFiles -Recurse -Filter ambiton.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'ambiton.exe was not installed' }
+          Write-Host $exe.FullName
+          if (-not (Test-Path (Join-Path $exe.DirectoryName 'uninstall.exe'))) { throw 'uninstall.exe is not next to the program' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    # glibc 2.35: runs on Ubuntu 22.04, Zorin 17, Fedora 36 and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config rpm xvfb
+      - run: cargo build --release --locked -p ambiton
+      - run: scripts/make-linux-packages.sh "$AMBITON_BUILD"
+      - name: The .deb installs and the program starts
+        run: |
+          sudo apt-get install -y ./target/packages/Ambiton-linux-amd64.deb
+          code=0
+          timeout 10 xvfb-run -a ambiton || code=$?
+          # Still running after 10 s (124) means that it started.
+          test "$code" = 124
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux
+          path: target/packages/*
+          if-no-files-found: error
+
+  publish:
+    needs: [test, windows, linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          n="$AMBITON_BUILD"
+          # The update window shows the first line of the commit message. For a merged
+          # pull request that is its title, in the third line.
+          notes="$(sed -n 1p <<<"$NOTES")"
+          case "$notes" in
+            "Merge pull request "*) notes="$(sed -n 3p <<<"$NOTES")" ;;
+          esac
+          builds() {
+            gh release list --limit 100 --json tagName --jq '.[].tagName' |
+              sed -n 's/^build-\([0-9][0-9]*\)$/\1/p' | sort -rn
+          }
+          # A re-run of an older run must not become the newest version.
+          newest="$(builds | sed -n 1p)"
+          latest=true
+          if [ "${newest:-0}" -gt "$n" ]; then latest=false; fi
+          gh release delete "build-$n" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "build-$n" dist/* --title "Ambiton build $n" \
+            --notes "${notes:-Build $n}" --latest="$latest"
+          # Keep the five newest builds.
+          builds | tail -n +6 | while read -r old; do
+            gh release delete "build-$old" --yes --cleanup-tag || echo "::warning::could not delete build-$old"
+          done

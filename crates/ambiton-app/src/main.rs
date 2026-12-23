@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod preview;
+mod update;
 
 /// Debug builds abort if the audio callback touches the heap.
 #[cfg(debug_assertions)]
@@ -13,6 +14,11 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ambiton")
+            .with_app_id("ambiton")
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png"))
+                    .unwrap_or_default(),
+            )
             .with_inner_size([960.0, 640.0])
             .with_min_inner_size([760.0, 560.0]),
         ..Default::default()

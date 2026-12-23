@@ -1,9 +1,9 @@
 name: CI
 
+# On main, release.yml calls this workflow, so nothing untested is published.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
