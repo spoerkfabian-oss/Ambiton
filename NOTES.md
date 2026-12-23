@@ -34,6 +34,7 @@
 - 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
 - 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
 - 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
+- 2026-12-23 **Sustained sounds share one loudness: -20 LUFS at default sliders, by a fixed gain each.** The owner heard Wind and Rumble as much too loud; they were 12 and 7 dB above the engines. An automatic level would pump and flatten Intensity.
 
 ## Open issues
 

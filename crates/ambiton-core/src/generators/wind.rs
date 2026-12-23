@@ -10,6 +10,8 @@ use crate::strike::limit;
 /// Samples between updates of the filters.
 const CONTROL: u32 = 16;
 const BANDS: usize = 3;
+/// Brings the default sound to the loudness that all sustained sounds share.
+const LEVEL: f32 = 0.25;
 
 pub struct Wind {
     sample_rate: f32,
@@ -82,7 +84,7 @@ impl Wind {
             1.0,
             lerp(0.12, 0.35, self.grit) * lerp(0.6, 1.4, self.intensity),
         ];
-        let target = lerp(0.6, 1.7, self.intensity) * speed.powf(1.5) / self.tone.sqrt();
+        let target = LEVEL * lerp(0.6, 1.7, self.intensity) * speed.powf(1.5) / self.tone.sqrt();
         self.gain_step = (target - self.gain) / CONTROL as f32;
     }
 

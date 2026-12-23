@@ -14,7 +14,8 @@ fn limits(category: Category) -> Limits {
     Limits {
         category,
         seconds: (3.9, 4.1),
-        floor: |_| 0.05,
+        // Rumble at its lowest and calmest is a far-off murmur.
+        floor: |_| 0.02,
         ends_silent: false,
         quiet_start: false,
     }
@@ -229,6 +230,49 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
                 "{variant} {motion} {seed}: {weakest} {usual}"
             );
         }
+    }
+}
+
+/// Loudness in LUFS as in ITU-R BS.1770, without gating. Expects 48 kHz.
+fn loudness(frames: &[[f32; 2]]) -> f64 {
+    // A shelf for the head, then a high-pass: b0, b1, b2, a1, a2.
+    const FILTERS: [[f64; 5]; 2] = [
+        [
+            1.53512485958697,
+            -2.69169618940638,
+            1.19839281085285,
+            -1.69065929318241,
+            0.73248077421585,
+        ],
+        [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621],
+    ];
+    let mut sum = 0.0;
+    for channel in 0..2 {
+        let mut state = [[0.0; 2]; 2];
+        for frame in frames {
+            let mut x = f64::from(frame[channel]);
+            for ([b0, b1, b2, a1, a2], [s1, s2]) in FILTERS.into_iter().zip(&mut state) {
+                let y = b0 * x + *s1;
+                *s1 = b1 * x - a1 * y + *s2;
+                *s2 = b2 * x - a2 * y;
+                x = y;
+            }
+            sum += x * x;
+        }
+    }
+    -0.691 + 10.0 * (sum / frames.len() as f64).log10()
+}
+
+#[test]
+fn all_sustained_sounds_are_about_equally_loud() {
+    let levels: Vec<_> = all()
+        .map(|p| (p, loudness(&render_loop(&p, SR, 20.0))))
+        .collect();
+    for (patch, lufs) in &levels {
+        println!("{:?} {} {lufs:.1}", patch.category, patch.variant);
+    }
+    for (patch, lufs) in levels {
+        assert!((-21.5..-18.5).contains(&lufs), "{patch:?}: {lufs}");
     }
 }
 

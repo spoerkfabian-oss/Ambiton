@@ -81,7 +81,7 @@ impl Design {
         knock: 0.1,
         knock_hz: [900.0, 2_300.0],
         knock_seconds: 0.004,
-        gain: 0.95,
+        gain: 0.69,
     };
     /// Eight cylinders on a cross-plane crankshaft. The engine as a whole fires
     /// evenly, but each side of it does not, and that makes the burble.
@@ -107,7 +107,7 @@ impl Design {
         knock: 0.05,
         knock_hz: [650.0, 1_800.0],
         knock_seconds: 0.004,
-        gain: 1.2,
+        gain: 0.81,
     };
     /// A large six-cylinder diesel: slow, with hard combustion.
     pub const TRUCK: Self = Self {
