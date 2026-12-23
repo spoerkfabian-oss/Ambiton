@@ -4,6 +4,7 @@ mod app;
 mod args;
 mod audio;
 mod audio_window;
+mod compare;
 mod dialogs;
 mod drawing;
 mod export;

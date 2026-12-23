@@ -1,5 +1,6 @@
 use crate::audio::{Audio, Output};
 use crate::audio_window::AudioWindow;
+use crate::compare::Compare;
 use crate::drawing;
 use crate::export_window::ExportWindow;
 use crate::history::History;
@@ -9,6 +10,7 @@ use crate::profiling;
 use crate::settings::Settings;
 use crate::update::Updater;
 use ambiton_core::dsp::Rng;
+use ambiton_core::factory;
 use ambiton_core::patch::{Category, Param, Patch};
 use ambiton_core::preset::to_json;
 use ambiton_core::variation::randomize;
@@ -28,6 +30,7 @@ pub struct App {
     logo: TextureHandle,
     patch: Patch,
     history: History,
+    compare: Compare,
     rng: Rng,
     /// The sustained sound that is playing and follows the sliders.
     live: Option<Patch>,
@@ -71,6 +74,7 @@ impl App {
             logo: load_logo(ctx),
             patch,
             history,
+            compare: Compare::new(settings.other_sound(), settings.shows_b),
             live: None,
             rng: Rng::new(clock_seed()),
             volume: settings.volume,
@@ -153,6 +157,13 @@ impl App {
         if let Some(patch) = self.history.redo(&self.patch) {
             self.show_patch(patch);
         }
+    }
+
+    /// Switches between sound A and sound B.
+    fn switch(&mut self) {
+        let mut patch = self.patch;
+        self.compare.switch(&mut patch, &mut self.history);
+        self.show_patch(patch);
     }
 
     fn open_audio(&mut self) {
@@ -267,6 +278,7 @@ impl App {
     fn editor(&mut self, ui: &mut egui::Ui) {
         let before = self.patch;
         let mut replay = false;
+        let mut chosen = None;
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -279,6 +291,7 @@ impl App {
                     replay = true;
                 }
             }
+            chosen = factory_menu(ui, self.patch.category);
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -354,7 +367,56 @@ impl App {
             }
             ui.checkbox(&mut self.auto_play, "Play on change");
         });
+        ui.add_space(4.0);
+        self.compare_row(ui);
+        // Last, so that it is a step of its own for Undo.
+        if let Some(patch) = chosen {
+            self.replace_patch(patch);
+        }
     }
+
+    fn compare_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Compare").size(15.0));
+            for (name, is_b) in [("A", false), ("B", true)] {
+                let shown = self.compare.is_b() == is_b;
+                let button = Button::selectable(shown, RichText::new(name).size(16.0).strong())
+                    .min_size(Vec2::new(44.0, 32.0));
+                let response = ui
+                    .add(button)
+                    .on_hover_text("Switch between two sounds (C)");
+                if response.clicked() && !shown {
+                    self.switch();
+                }
+            }
+            let (text, other) = if self.compare.is_b() {
+                ("Copy to A", "A")
+            } else {
+                ("Copy to B", "B")
+            };
+            let differs = self.compare.other().is_none_or(|sound| sound != self.patch);
+            let copy = ui.add_enabled(differs, Button::new(text).min_size(Vec2::new(90.0, 32.0)));
+            let tip = format!("Makes {other} the same as this sound");
+            if copy.on_hover_text(tip).clicked() {
+                self.compare.copy_to_other(self.patch);
+            }
+        });
+    }
+}
+
+/// Offers the ready-made sounds of a category and returns the one that was chosen.
+fn factory_menu(ui: &mut egui::Ui, category: Category) -> Option<Patch> {
+    factory::presets(category).next()?;
+    let mut chosen = None;
+    ui.menu_button(RichText::new("Ready-made").size(15.0), |ui| {
+        for preset in factory::presets(category) {
+            if ui.button(RichText::new(preset.name).size(15.0)).clicked() {
+                chosen = Some(preset.patch());
+                ui.close();
+            }
+        }
+    });
+    chosen
 }
 
 impl eframe::App for App {
@@ -366,6 +428,12 @@ impl eframe::App for App {
             output: self.output.clone(),
             export: self.export.settings.clone(),
             sound: to_json(&self.patch),
+            other_sound: self
+                .compare
+                .other()
+                .as_ref()
+                .map_or_else(String::new, to_json),
+            shows_b: self.compare.is_b(),
         };
         if let Some(text) = settings.to_text() {
             storage.set_string(SETTINGS_KEY, text);
@@ -414,6 +482,9 @@ impl eframe::App for App {
             }
             if ctx.input_mut(|i| take_fresh(i, Key::R)) {
                 self.randomize();
+            }
+            if ctx.input_mut(|i| take_fresh(i, Key::C)) {
+                self.switch();
             }
         }
         // Notices a lost device even while the user is idle.
