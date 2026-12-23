@@ -23,3 +23,11 @@ cargo run --release
 ```
 
 Pick a material, move the sliders, press Space to play.
+
+## License
+
+Ambiton is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+Sounds you make with Ambiton are yours. Use them however you like, including commercially, with no credit required.
+
+Contributions you submit for inclusion are licensed the same way, without additional terms.

@@ -10,10 +10,10 @@
 - 2026-12-22 **Self-update works like Musiton's** (owner request): every push to `main` is an update.
 - 2026-12-22 **CI uses `actions/checkout` v7.** This repository has SHA-256 commit ids, which v5 and older cannot check out.
 - 2026-12-23 **Noise is scaled to match its level at 48 kHz.** Metal and Glass are unchanged there, but their noise differs slightly from before on devices with other rates.
+- 2026-12-23 **Licensed MIT OR Apache-2.0** (owner decision): the same as Musiton, so code can move between the two.
 
 ## Open issues
 
-- No license chosen yet, although the repository is public.
 - The rebuilt materials need the owner's listening test.
 - Losing and reconnecting the audio device is untested on real hardware.
 

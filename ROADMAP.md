@@ -45,4 +45,4 @@ This completes the MVP.
 - [ ] Undo / redo, A/B compare, factory presets
 - [ ] Audio device and buffer size selection
 - [ ] Oversampled saturation
-- [ ] License
+- [x] License: MIT OR Apache-2.0

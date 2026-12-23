@@ -4,6 +4,8 @@ description = "Desktop UI and audio output for the Ambiton SFX synthesizer."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -36,6 +38,7 @@ before-packaging-command = "cargo build --release --locked -p ambiton"
 binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
 binaries = [{ path = "ambiton", main = true }]
+resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE"]
 
 [package.metadata.packager.nsis]
 installer-icon = "assets/icon.ico"

@@ -22,6 +22,7 @@ stage() {
     install -Dm644 packaging/linux/ambiton.desktop "$dest/usr/share/applications/ambiton.desktop"
     install -Dm644 crates/ambiton-app/assets/icon-256.png \
         "$dest/usr/share/icons/hicolor/256x256/apps/ambiton.png"
+    install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE
 }
 
 # Refresh the menu and icon caches after installing or removing.
@@ -59,8 +60,7 @@ Name:           ambiton
 Version:        $version
 Release:        1
 Summary:        Procedural sound-design and foley synthesizer
-# The project has not chosen a license yet.
-License:        LicenseRef-None
+License:        MIT OR Apache-2.0
 URL:            https://github.com/spoerkfabian-oss/Ambiton
 BuildArch:      x86_64
 AutoReqProv:    no
@@ -84,6 +84,7 @@ $caches
 /usr/bin/ambiton
 /usr/share/applications/ambiton.desktop
 /usr/share/icons/hicolor/256x256/apps/ambiton.png
+%doc /usr/share/doc/ambiton
 SPEC
 rpmbuild --quiet -bb --define "_topdir $rpm" --define "debug_package %{nil}" \
     --define "__strip /bin/true" --define "_build_id_links none" "$rpm/SPECS/ambiton.spec"
