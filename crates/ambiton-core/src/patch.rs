@@ -70,7 +70,8 @@ impl Category {
         match self {
             Self::Impacts => &["Footstep", "Wood", "Metal", "Stone", "Glass"],
             Self::Whooshes => &["Swipe", "Sword", "Heavy", "Fly-by"],
-            Self::Ui | Self::SciFi | Self::Ambience | Self::Engines => &[],
+            Self::Ui => &["Click", "Beep", "Confirm", "Error", "Toggle"],
+            Self::SciFi | Self::Ambience | Self::Engines => &[],
         }
     }
 
