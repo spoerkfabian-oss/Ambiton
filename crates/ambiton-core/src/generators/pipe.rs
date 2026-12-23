@@ -47,3 +47,21 @@ impl<const N: usize> Pipe<N> {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pulse_comes_back_upside_down_after_the_length_of_the_pipe() {
+        let mut pipe = Pipe::<256>::new(5_000.0, 48_000.0);
+        pipe.aim(100.0, 16);
+        let out: Vec<_> = (0..200)
+            .map(|i| pipe.process(if i == 0 { 1.0 } else { 0.0 }, 0.5))
+            .collect();
+        assert_eq!(out[0], 1.0);
+        assert!(out[1..100].iter().all(|&v| v == 0.0));
+        let echo: f32 = out[100..160].iter().sum();
+        assert!((-0.55..-0.45).contains(&echo), "{echo}");
+    }
+}

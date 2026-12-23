@@ -2,6 +2,7 @@
 
 mod common;
 
+use ambiton_core::dsp::Svf;
 use ambiton_core::engine::engine;
 use ambiton_core::patch::{Category, PARAM_COUNT, Param, Patch};
 use ambiton_core::render::{peak, render_loop};
@@ -159,7 +160,7 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
     let car = orders(0, 2_100.0);
     let v8 = orders(1, 1_300.0);
     let truck = orders(2, 850.0);
-    let motorbike = orders(3, 1_500.0);
+    let motorbike = orders(3, 2_600.0);
     assert_eq!(strongest(&car), Some(3), "four cylinders: {car:?}");
     assert_eq!(strongest(&truck), Some(5), "six cylinders: {truck:?}");
     // The sides of a V8 fire unevenly, which is heard as strong half orders.
@@ -274,6 +275,48 @@ fn all_sustained_sounds_are_about_equally_loud() {
     for (patch, lufs) in levels {
         assert!((-21.5..-18.5).contains(&lufs), "{patch:?}: {lufs}");
     }
+}
+
+/// Share of a sound that lies above 2 kHz, in dB.
+fn brightness(patch: &Patch) -> f32 {
+    let frames = render_loop(patch, SR, 4.0);
+    let mut filter = Svf::new(2_000.0, 0.7, SR);
+    let high: Vec<_> = frames
+        .iter()
+        .map(|[l, r]| [filter.process(0.5 * (l + r)).high; 2])
+        .collect();
+    20.0 * (rms(&high) / rms(&frames)).log10()
+}
+
+#[test]
+fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
+    for variant in 0..4 {
+        let usual = patch(Category::Engines, variant);
+        assert!(
+            brightness(&usual) > -17.0,
+            "{variant}: {}",
+            brightness(&usual)
+        );
+        for param in [Param::Intensity, Param::Pitch] {
+            let [low, high] = [0.2, 0.9].map(|value| {
+                let mut patch = usual;
+                patch.set(param, value);
+                brightness(&patch)
+            });
+            // A diesel hammers even without load, so its share grows least.
+            assert!(high > low + 1.0, "{variant} {param:?}: {low} {high}");
+        }
+    }
+}
+
+#[test]
+fn a_motorbike_is_never_silent_between_two_shots() {
+    let frames = render_loop(&patch(Category::Engines, 3), SR, 4.0);
+    let mut levels: Vec<_> = frames.chunks_exact(240).map(rms).collect();
+    levels.sort_by(f32::total_cmp);
+    // The quietest twentieth against the loudest, in dB.
+    let gap = 20.0 * (levels[levels.len() * 19 / 20] / levels[levels.len() / 20]).log10();
+    assert!(gap < 20.0, "{gap}");
 }
 
 #[test]

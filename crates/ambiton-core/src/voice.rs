@@ -78,7 +78,7 @@ impl Voice {
                 0 => Generator::Motor(Motor::new(&Design::CAR, patch, sample_rate)),
                 1 => Generator::Motor(Motor::new(&Design::V8, patch, sample_rate)),
                 2 => Generator::Motor(Motor::new(&Design::TRUCK, patch, sample_rate)),
-                3 => Generator::Motor(Motor::new(&Design::MOTORBIKE, patch, sample_rate)),
+                3 => Generator::Motor(Motor::new(&Design::BIKE_A, patch, sample_rate)),
                 _ => Generator::Rumble(Rumble::new(patch, sample_rate)),
             },
         };

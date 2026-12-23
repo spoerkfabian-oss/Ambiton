@@ -11,13 +11,23 @@ use super::pipe::Pipe;
 use crate::dsp::{Drift, Rng, Svf, flush, lerp, octaves};
 use crate::patch::{Param, Patch};
 use crate::strike::limit;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 /// Samples between updates of the speed, filters and pipes.
 const CONTROL: u32 = 16;
 const MOST_CYLINDERS: usize = 8;
-/// Keeps the luck of each combustion apart from the noise.
+/// Streams of random numbers that must not disturb each other.
 const LUCK_STREAM: u64 = 0x4C55_434B;
+const FLOW_STREAM: u64 = 0x464C_4F57;
+const INTAKE_STREAM: u64 = 0x494E_5441;
+/// Chambers of the silencer, 5 ms at 192 kHz.
+const CHAMBER_SAMPLES: usize = 1_024;
+/// Noise of the gas at the open end: middle frequency and level of each band.
+const FLOW: [(f32, f32); 2] = [(900.0, 1.0), (2_800.0, 0.6)];
+/// How the block rings, relative to its lowest tone.
+const BLOCK: [(f32, f32); 4] = [(1.0, 1.0), (1.63, 0.8), (2.71, 0.7), (4.35, 0.5)];
+/// Exhaust and intake each take a quarter of the cycle, one after the other.
+const STROKE: f32 = 0.25;
 /// Longest pipe in samples: 21 ms at 192 kHz.
 const PIPE_SAMPLES: usize = 4_096;
 /// What we hear is how fast the pressure at the open end changes, not the
@@ -51,11 +61,24 @@ pub struct Motor {
     flow: [f32; PIPES],
     flow_coef: f32,
     pipes: [Pipe<PIPE_SAMPLES>; PIPES],
+    /// Two chambers of unequal length after each pipe. Their resonances stay where
+    /// they are at any speed, which gives an engine its voice.
+    chambers: [[Pipe<CHAMBER_SAMPLES>; 2]; PIPES],
     silencer: [Svf; PIPES],
+    /// Gas that rushes out, heard past the silencer.
+    flow_rng: Rng,
+    flow_bands: [[Svf; FLOW.len()]; PIPES],
+    rush: f32,
+    rush_step: f32,
+    /// Air sucked in through whichever intake valve is open.
+    intake_rng: Rng,
+    intake: [Svf; 2],
+    suction: f32,
+    suction_step: f32,
     turbulence: Svf,
     knock_level: f32,
     knock_coef: f32,
-    knock_filters: [Svf; 2],
+    block: [Svf; BLOCK.len()],
     noise_rate: f32,
 
     speed: f32,
@@ -93,11 +116,22 @@ impl Motor {
             flow: [0.0; PIPES],
             flow_coef: 1.0 - (-TAU * RADIATION_HZ / sample_rate).exp(),
             pipes: std::array::from_fn(|_| Pipe::new(2_600.0, sample_rate)),
+            chambers: std::array::from_fn(|_| {
+                std::array::from_fn(|_| Pipe::new(5_000.0, sample_rate))
+            }),
             silencer: [any.clone(), any.clone()],
+            flow_rng: Rng::new(patch.seed ^ FLOW_STREAM),
+            flow_bands: std::array::from_fn(|_| std::array::from_fn(|_| any.clone())),
+            rush: 0.0,
+            rush_step: 0.0,
+            intake_rng: Rng::new(patch.seed ^ INTAKE_STREAM),
+            intake: [any.clone(), any.clone()],
+            suction: 0.0,
+            suction_step: 0.0,
             turbulence: Svf::new(1_800.0, 0.5, sample_rate),
             knock_level: 0.0,
             knock_coef: (-1.0 / (design.knock_seconds * sample_rate)).exp(),
-            knock_filters: [any.clone(), any],
+            block: std::array::from_fn(|_| any.clone()),
             noise_rate: (sample_rate / 48_000.0).sqrt(),
             speed: 1.0,
             size: 0.0,
@@ -149,7 +183,7 @@ impl Motor {
         // Load burns harder: the pressure rises faster and the gas is hotter, in
         // which sound travels faster.
         let slow = octaves(self.size, 0.8);
-        let rise = design.rise_seconds * slow * lerp(2.4, 0.6, self.load);
+        let rise = design.rise_seconds * slow * lerp(2.4, 0.45, self.load);
         let fall = design.fall_seconds * slow;
         self.rise_coef = (-1.0 / (rise * sr)).exp();
         self.fall_coef = (-1.0 / (fall * sr)).exp();
@@ -167,14 +201,48 @@ impl Motor {
         for filter in &mut self.silencer {
             filter.set(silencer_hz, 0.6, sr);
         }
-        for (filter, hz) in self.knock_filters.iter_mut().zip(design.knock_hz) {
-            filter.set(hz * octaves(self.size, -0.9), 1.6, sr);
+        let bulk = octaves(self.size, 1.0);
+        for chambers in &mut self.chambers {
+            for (chamber, seconds) in chambers.iter_mut().zip(design.chamber_seconds) {
+                chamber.aim(seconds * bulk * sr, CONTROL);
+            }
         }
+        for (filter, (ratio, _)) in self.block.iter_mut().zip(BLOCK) {
+            filter.set(design.block_hz * ratio * octaves(self.size, -0.9), 3.0, sr);
+        }
+
+        // The noise of a jet grows much faster than its speed.
+        let throttle = lerp(0.35, 1.25, self.load);
+        let jet = (self.speed * throttle).clamp(0.1, 2.5);
+        for bands in &mut self.flow_bands {
+            for (filter, (hz, _)) in bands.iter_mut().zip(FLOW) {
+                filter.set(hz * jet.powf(0.25) * octaves(self.size, -0.8), 0.5, sr);
+            }
+        }
+        let rush = design.flow * jet.powf(1.1) * lerp(0.6, 1.6, self.grit);
+        self.rush_step = (rush - self.rush) / CONTROL as f32;
+
+        for (filter, ratio) in self.intake.iter_mut().zip([1.0, 2.6]) {
+            filter.set(design.intake_hz * ratio * octaves(self.size, -0.9), 1.4, sr);
+        }
+        let suction = design.intake * throttle * throttle * self.open_intakes();
+        self.suction_step = (suction - self.suction) / CONTROL as f32;
 
         // Pulses that overlap at high speed add up.
         let crowd = step * sr * design.cylinders.len() as f32 * fall;
         let target = design.gain * lerp(0.8, 1.35, self.load) / (0.5 + crowd).sqrt();
         self.gain_step = (target - self.gain) / CONTROL as f32;
+    }
+
+    /// How far all intake valves together are open.
+    fn open_intakes(&self) -> f32 {
+        let cylinders = self.design.cylinders.iter();
+        let open = cylinders.map(|cylinder| {
+            // It breathes in right after its exhaust stroke.
+            let since = (self.cycle as f32 - cylinder.at - STROKE).rem_euclid(1.0);
+            (since.min(STROKE) / STROKE * PI).sin()
+        });
+        open.sum()
     }
 
     /// Moves the crankshaft and fires the cylinder whose turn has come.
@@ -216,6 +284,8 @@ impl Motor {
         }
         self.countdown -= 1;
         self.gain += self.gain_step;
+        self.rush += self.rush_step;
+        self.suction += self.suction_step;
         self.turn();
 
         let white = self.rng.bipolar() * self.noise_rate;
@@ -230,18 +300,55 @@ impl Motor {
             self.flow[i] = flush(self.flow[i] + self.flow_coef * (pressure - self.flow[i]));
             let gas = pressure - self.flow[i] + pressure * swirl * rough;
             let sound = self.pipes[i].process(gas, self.design.reflection);
+            let [a, b] = &mut self.chambers[i];
+            let reflection = self.design.chamber_reflection;
+            let sound = 0.5 * (a.process(sound, reflection) + b.process(sound, reflection));
             *out = self.silencer[i].process(sound).low;
+            // The gas pulses, but never stands still.
+            let hiss = self.flow_rng.bipolar() * self.noise_rate;
+            let stream = self.rush * (0.4 + 0.6 * pressure.min(2.0));
+            for (filter, (_, level)) in self.flow_bands[i].iter_mut().zip(FLOW) {
+                *out += filter.process(hiss * stream).band * level;
+            }
         }
 
-        let hammer = white * self.knock_level * lerp(0.4, 2.2, self.grit);
+        // Chains, valves and bearings keep the block busy between combustions.
+        let hammer = white * (self.knock_level * lerp(0.4, 2.2, self.grit) + self.design.clatter);
         self.knock_level = flush(self.knock_level * self.knock_coef);
-        let [low, high] = &mut self.knock_filters;
-        let knock = (low.process(hammer).band + 0.7 * high.process(hammer).band)
-            * self.design.knock
-            * lerp(0.7, 1.15, self.load);
+        let mut block = 0.0;
+        for (filter, (_, level)) in self.block.iter_mut().zip(BLOCK) {
+            block += filter.process(hammer).band * level;
+        }
+        let block = block * self.design.knock * lerp(0.7, 1.15, self.load);
+
+        // Each stroke sucks in a gulp of air, a thud and a hiss in one.
+        let air = self.intake_rng.bipolar() * self.noise_rate;
+        let gulp = self.suction * (air + 0.5);
+        let [low, high] = &mut self.intake;
+        let intake = low.process(gulp).band + 0.5 * high.process(gulp).band;
+        let near = block + intake;
 
         // Both pipes reach both ears, so that nothing cancels in mono.
         let [a, b] = pipes;
-        [0.8 * a + 0.4 * b, 0.4 * a + 0.8 * b].map(|v| limit((v + knock) * self.gain))
+        [0.8 * a + 0.4 * b, 0.4 * a + 0.8 * b].map(|v| limit((v + near) * self.gain))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_cylinder_breathes_in_right_after_its_exhaust_stroke() {
+        let mut motor = Motor::new(&Design::BIKE_A, &Patch::default(), 48_000.0);
+        let mut open_at = |cycle: f64| {
+            motor.cycle = cycle;
+            motor.open_intakes()
+        };
+        // The cylinders fire at 0 and 0.4375.
+        assert!(open_at(0.125).abs() < 1.0e-6);
+        assert!((open_at(0.375) - 1.0).abs() < 1.0e-3);
+        assert!(open_at(0.6).abs() < 1.0e-6);
+        assert!((open_at(0.8125) - 1.0).abs() < 1.0e-3);
     }
 }

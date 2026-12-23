@@ -29,16 +29,21 @@
 - 2026-12-23 **An engine is a train of pressure pulses, not a sum of sines.** Each cylinder fires once per two turns into a pipe that reflects the pulse, with noise that follows the pressure. Sources:
   - Read in full: Doerfler and Wyse 2026, pulses, turbulence noise and feedback pipes (https://arxiv.org/abs/2603.09391), and their harmonic-plus-noise synthesizer (https://arxiv.org/abs/2603.07584).
   - Read in part: SonoDyno (https://arxiv.org/abs/2611.06262). Equal pulses give only the firing order and its multiples, differences between cylinders fill the half orders, and load adds mostly high frequencies.
-  - Read as source code: https://github.com/DasEtwas/enginesound, which follows Baldan et al. 2015 (https://doi.org/10.1109/SIVE.2015.7361287). That paper itself could not be opened. No code was copied.
+  - Read as source code: https://github.com/DasEtwas/enginesound, which follows Baldan et al. 2015 (https://doi.org/10.1109/SIVE.2015.7361287). No code was copied.
+  - Read in full later: Baldan et al. 2015. Their engine also lacked highs. It adds intake, block and a silencer of several reflecting pipes, as ours now does.
+  - Read in part: https://arxiv.org/abs/2606.21521. Listeners rated harmonics alone at 35 of 100 for realism, with noise bands 61 to 71, recordings 61 to 76.
+  - Read: https://nvhlab.com/learn/noise-sources/exhaust-orifice-noise. Above about 500 Hz the rushing gas is louder than the firing tones. Its power grows with about the 4.5th power of its speed. We use far less, or full throttle would only hiss.
   - Firing distances are those of common engines: cross-plane V8, 45 degree V-twin, even fours and sixes. Pipe lengths, pulse times, knock and levels are our own estimates, tuned by measured spectra.
 - 2026-12-23 **What leaves the pipe is the change of pressure.** Without that high-pass the engines were a dull hum on the firing tone.
 - 2026-12-23 **Rumble is low noise with swells, random lumps and light saturation.** The "Rumbler" of https://arxiv.org/abs/2204.08026 (read in part) also shapes low-passed noise by slow gain changes. The overtones from saturation are for small speakers.
 - 2026-12-23 **Loops of engines hold whole cycles.** The speed is rounded to fit, by at most half a cycle over the whole file, its drift returns to its start, and equal parts are blended at equal level.
 - 2026-12-23 **Sustained sounds share one loudness: -20 LUFS at default sliders, by a fixed gain each.** The owner heard Wind and Rumble as much too loud; they were 12 and 7 dB above the engines. An automatic level would pump and flatten Intensity.
+- 2026-12-23 **Engines got rushing gas, intake, a ringing block and a silencer with two chambers.** The owner heard the first version as fake and the Motorbike as terrible. Measured, it had almost nothing above 1 kHz, and the Motorbike fell nearly silent between shots.
 
 ## Open issues
 
-- Engines and Rumble have only been measured, not heard. They need the owner's listening test. So does Wind, which is a first version.
+- The owner has to choose a Motorbike: `BIKE_A` (V-twin, in use), `BIKE_B` (parallel twin) or `BIKE_C` (inline four) in `engine_designs.rs`. Then remove the others.
+- The reworked engines and the quieter Wind and Rumble need the owner's listening test. The owner liked the sound of Rumble.
 
 - Whooshes, UI and Sci-Fi sounds have only been measured, not heard. They need the owner's listening test.
 
