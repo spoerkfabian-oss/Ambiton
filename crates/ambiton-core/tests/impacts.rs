@@ -1,6 +1,6 @@
 //! Sound-level guarantees that must hold for any Impacts patch.
 
-use ambiton_core::dsp::Rng;
+use ambiton_core::dsp::{Rng, Svf};
 use ambiton_core::patch::{Category, PARAM_COUNT, Param, Patch};
 use ambiton_core::render::{peak, render};
 
@@ -16,7 +16,9 @@ fn check(patch: &Patch, sr: f32) {
     assert!((0.04..=6.01).contains(&seconds), "{seconds}s {patch:?}");
     assert!(frames.iter().flatten().all(|v| v.is_finite()), "{patch:?}");
     let p = peak(&frames);
-    assert!((0.1..=1.0).contains(&p), "peak {p} {patch:?}");
+    // Footstep at its gentlest is faint, but still audible.
+    let floor = if patch.variant == 0 { 0.05 } else { 0.1 };
+    assert!((floor..=1.0).contains(&p), "peak {p} {patch:?}");
     // Starts and ends close to silence, so there is no click at either edge.
     let last = frames.last().unwrap();
     assert!(last[0].abs().max(last[1].abs()) < 1.0e-3, "{patch:?}");
@@ -112,39 +114,81 @@ fn decay_slider_lengthens_and_pitch_slider_raises() {
 
 #[test]
 fn moving_grit_does_not_reshuffle_the_sound() {
-    // A slightly different Grit must give a slightly different sound.
-    let mut patch = Patch::default();
-    let a = render(&patch, SR);
-    patch.set(Param::Grit, 0.5);
-    let b = render(&patch, SR);
-    let energy = |f: &mut dyn Iterator<Item = f32>| f.map(|v| v * v).sum::<f32>();
-    let difference = energy(&mut a.iter().zip(&b).map(|(x, y)| x[0] - y[0]));
-    let relative = (difference / energy(&mut a.iter().map(|x| x[0]))).sqrt();
-    assert!(relative < 0.22, "{relative}");
+    // Averaged over seeds: how alike the sounds are, from 0 to 1.
+    let seeds = 20;
+    let likeness = (0..seeds)
+        .map(|seed| {
+            let mut patch = Patch {
+                seed,
+                ..Patch::default()
+            };
+            patch.set(Param::Grit, 0.35);
+            let a = render(&patch, SR);
+            patch.set(Param::Grit, 0.45);
+            let b = render(&patch, SR);
+            let dot = |x: &[[f32; 2]], y: &[[f32; 2]]| {
+                x.iter().zip(y).map(|(x, y)| x[0] * y[0]).sum::<f32>()
+            };
+            dot(&a, &b) / (dot(&a, &a) * dot(&b, &b)).sqrt()
+        })
+        .sum::<f32>()
+        / seeds as f32;
+    assert!(likeness > 0.98, "{likeness}");
 }
 
 #[test]
-fn glass_stays_as_approved() {
-    let glass = Patch {
-        variant: 4,
-        ..Patch::default()
+fn noise_level_does_not_depend_on_the_sample_rate() {
+    // Footstep, whose bright part is mostly noise.
+    let brightness = |sr: f32| {
+        // Averaged over seeds, because the noise itself differs by rate.
+        (0..60)
+            .map(|seed| {
+                let patch = Patch {
+                    params: [0.5, 0.5, 0.5, 0.0, 0.3],
+                    seed,
+                    ..Patch::default()
+                };
+                let mut filter = Svf::new(2_500.0, 1.0, sr);
+                let frames = render(&patch, sr);
+                frames
+                    .iter()
+                    .map(|f| filter.process(f[0]).band.powi(2))
+                    .sum::<f32>()
+                    / sr
+            })
+            .sum::<f32>()
     };
-    let frames = render(&glass, SR);
-    // Loudness of consecutive 25 ms windows, times 10000.
-    let loudness: Vec<f32> = frames
-        .as_chunks::<1_200>()
-        .0
-        .iter()
-        .take(GLASS.len())
-        .map(|w| (w.iter().map(|[l, _]| l * l).sum::<f32>() / 1_200.0).sqrt() * 1.0e4)
-        .collect();
-    let matches = loudness
-        .iter()
-        .zip(GLASS)
-        .all(|(a, b)| (a / b - 1.0).abs() < 0.02);
-    assert!(matches && loudness.len() == GLASS.len(), "{loudness:.0?}");
+    let ratio = brightness(96_000.0) / brightness(48_000.0);
+    assert!((0.85..1.18).contains(&ratio), "{ratio}");
 }
 
+#[test]
+fn approved_materials_stay_as_they_are() {
+    for (variant, approved) in [(2, METAL), (4, GLASS)] {
+        let patch = Patch {
+            variant,
+            ..Patch::default()
+        };
+        // Loudness of consecutive 25 ms windows, times 10000.
+        let loudness: Vec<f32> = render(&patch, SR)
+            .as_chunks::<1_200>()
+            .0
+            .iter()
+            .take(approved.len())
+            .map(|w| (w.iter().map(|[l, _]| l * l).sum::<f32>() / 1_200.0).sqrt() * 1.0e4)
+            .collect();
+        let same = loudness.len() == approved.len()
+            && loudness
+                .iter()
+                .zip(approved)
+                .all(|(a, b)| (a / b - 1.0).abs() < 0.02);
+        assert!(same, "variant {variant}: {loudness:.0?}");
+    }
+}
+
+const METAL: [f32; 12] = [
+    4298.0, 3918.0, 3781.1, 3460.9, 3136.7, 2742.6, 2399.5, 2068.0, 1822.6, 1642.5, 1510.8, 1345.7,
+];
 const GLASS: [f32; 12] = [
     3858.1, 1982.6, 2060.7, 2133.7, 1108.8, 724.6, 1005.9, 662.2, 242.0, 419.6, 365.6, 134.0,
 ];

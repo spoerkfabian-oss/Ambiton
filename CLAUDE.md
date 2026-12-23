@@ -30,7 +30,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 - Draw random numbers in a fixed order, even for parts that are skipped, so moving a slider does not reshuffle the sound.
 - Every slider combination is finite, audible, within ±1 and survives a mono mixdown.
 - No loud sine with a falling pitch: it turns any impact into a kick drum. Use filtered noise for weight, and many inharmonic modes for solid materials.
-- Glass was approved by ear. Do not change its output without asking.
+- Metal and Glass were approved by ear. Do not change their output without asking.
 - Read macros with `Patch::get`, which sanitizes them.
 
 ## Adding a generator
