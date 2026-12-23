@@ -34,8 +34,8 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 ### Phase 4: Sustained generators
 
 - [x] Smoothed live macros and note-off
-- [ ] Wind / Ambience
-- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Rumble (first version, not yet heard by the owner)
+- [x] Wind / Ambience: Wind, Howl, Rain, Fire, Cave
+- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Rumble
 - [x] Seamless loop export
 
 This completes the MVP.
