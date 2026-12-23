@@ -41,7 +41,12 @@ before-packaging-command = "cargo build --release --locked -p ambiton"
 binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
 binaries = [{ path = "ambiton", main = true }]
-resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE"]
+# release.yml writes build.txt. Without it, such as in a local build, it is left out.
+resources = [
+    "../../LICENSE-MIT",
+    "../../LICENSE-APACHE",
+    { src = "../../target/build.txt", target = "build.txt" },
+]
 
 [package.metadata.packager.nsis]
 installer-icon = "assets/icon.ico"

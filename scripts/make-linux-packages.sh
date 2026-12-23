@@ -15,10 +15,13 @@ out="target/packages"
 work="$PWD/target/linux-pkg"
 rm -rf "$work" "$out"
 mkdir -p "$out" "$work"
+# Tells the launcher which build is installed.
+echo "$build" > "$work/build.txt"
 
 stage() {
     local dest="$1"
     install -Dm755 -s target/release/ambiton "$dest/opt/ambiton/ambiton"
+    install -Dm644 "$work/build.txt" "$dest/opt/ambiton/build.txt"
     mkdir -p "$dest/usr/bin"
     ln -s /opt/ambiton/ambiton "$dest/usr/bin/ambiton"
     install -Dm644 packaging/linux/ambiton.desktop "$dest/usr/share/applications/ambiton.desktop"
@@ -58,7 +61,7 @@ dpkg-deb -Zxz --root-owner-group --build "$deb" "$out/Ambiton-linux-amd64.deb"
 
 port="$work/Ambiton"
 install -Dm755 -s target/release/ambiton "$port/ambiton"
-cp LICENSE-MIT LICENSE-APACHE "$port/"
+cp LICENSE-MIT LICENSE-APACHE "$work/build.txt" "$port/"
 tar -czf "$out/Ambiton-linux-x86_64.tar.gz" -C "$work" Ambiton
 
 if ! command -v rpmbuild >/dev/null; then

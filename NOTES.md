@@ -59,6 +59,7 @@
   | `limitMode` | `steal` |
 
 - 2026-12-23 **A cue is written completely or not at all.** It comes last and lists only files that exist. After Cancel or an error, the sounds of this export are removed. An existing cue is never replaced. UI variations keep Pitch and Size, or they would land on other notes.
+- 2026-12-23 **`build.txt` next to the program holds only the build number**, in every kind of package. The owner's launcher (Creative-Hub, a project of its own) reads it to see whether an update is due. Ambiton itself uses the number compiled into it. Copies installed earlier do not have the file until their next update.
 
 ## Open issues
 

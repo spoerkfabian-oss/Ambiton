@@ -56,7 +56,7 @@ From `spoerkfabian-oss/ClaudeCode_Agents_Coding`, installed in `.claude/`. Chang
 ## Updates
 
 - Every push to `main` publishes release `build-<run number>` through `release.yml`, and installed copies offer it. Only merge what users should get.
-- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names and `/opt/ambiton`. Change them together.
+- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names, `/opt/ambiton` and `build.txt`, which the launcher reads. Change them together.
 - The updater only installs files from this repository's releases whose SHA-256 matches the one GitHub publishes. Keep it that way.
 
 ## Build and test checklist

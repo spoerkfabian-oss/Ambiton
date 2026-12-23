@@ -44,6 +44,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --locked
+      - name: Note the build number for the launcher
+        shell: bash
+        run: mkdir -p target && echo "$AMBITON_BUILD" > target/build.txt
       - name: Build the program and its setup
         working-directory: crates/ambiton-app
         run: cargo packager --release
@@ -55,7 +58,7 @@ jobs:
           if ($setup.Count -ne 1) { throw "expected one setup, found $($setup.Count)" }
           Copy-Item $setup[0] dist/Ambiton-setup.exe
           Copy-Item target/release/ambiton.exe Ambiton.exe
-          Compress-Archive Ambiton.exe, LICENSE-MIT, LICENSE-APACHE dist/Ambiton-portable.zip
+          Compress-Archive Ambiton.exe, target/build.txt, LICENSE-MIT, LICENSE-APACHE dist/Ambiton-portable.zip
       - name: The setup installs a copy that the updater recognizes
         shell: pwsh
         run: |
@@ -64,6 +67,8 @@ jobs:
           if (-not $exe) { throw 'ambiton.exe was not installed' }
           Write-Host $exe.FullName
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'uninstall.exe'))) { throw 'uninstall.exe is not next to the program' }
+          $build = Get-Content (Join-Path $exe.DirectoryName 'build.txt') -ErrorAction Stop
+          if ($build -ne $env:AMBITON_BUILD) { throw "build.txt says '$build'" }
       - uses: actions/upload-artifact@v6
         with:
           name: windows
@@ -87,6 +92,7 @@ jobs:
       - name: The .deb installs and the program starts
         run: |
           sudo apt-get install -y ./target/packages/Ambiton-linux-amd64.deb
+          test "$(cat /opt/ambiton/build.txt)" = "$AMBITON_BUILD"
           code=0
           timeout 10 xvfb-run -a ambiton || code=$?
           # Still running after 10 s (124) means that it started.
