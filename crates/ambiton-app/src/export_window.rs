@@ -151,6 +151,7 @@ impl ExportWindow {
         }
         if let Some(result) = self.running.as_ref().and_then(Export::result) {
             self.message = match result {
+                Ok(Written { sounds: 0, .. }) => "Cancelled. No files were written.".into(),
                 Ok(Written { sounds, cue: None }) => format!("Wrote {sounds} {}.", files(sounds)),
                 Ok(Written {
                     sounds,
@@ -252,7 +253,7 @@ impl ExportWindow {
                 ui.end_row();
 
                 if self.settings.as_cue {
-                    cue_controls(ui, &mut self.settings.cue);
+                    cue_controls(ui, &mut self.settings.cue, patch.category.is_sustained());
                 }
             });
         ui.weak(
@@ -312,7 +313,7 @@ impl ExportWindow {
 }
 
 /// How the game plays the sounds of a cue.
-fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings) {
+fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings, is_loop: bool) {
     let spread = |value| {
         Slider::new(value, 0.0..=sound_cue::LARGEST_SPREAD_PERCENT)
             .fixed_decimals(0)
@@ -326,6 +327,10 @@ fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings) {
     ui.add(spread(&mut cue.pitch_spread))
         .on_hover_text("How much higher or lower the game may play a sound");
     ui.end_row();
+    if is_loop {
+        // Always set so that nothing cuts them off.
+        return;
+    }
     ui.label("Priority");
     ui.add(Slider::new(&mut cue.priority, 0..=255))
         .on_hover_text("When too many sounds play, the lowest numbers stop first");

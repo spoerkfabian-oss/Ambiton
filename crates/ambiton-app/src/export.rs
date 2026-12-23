@@ -90,7 +90,8 @@ impl Export {
         }
     }
 
-    /// Stops after the file that is being written. Finished files stay.
+    /// Stops after the file that is being written. Finished files stay, except the
+    /// sounds of a cue.
     pub fn cancel(&self) {
         self.progress.cancel.store(true, Ordering::Relaxed);
     }
@@ -154,35 +155,56 @@ fn write(
     cue: Option<CueSettings>,
     progress: &Progress,
 ) -> anyhow::Result<Written> {
-    if cue.is_some() {
-        sound_cue::check_free(folder, name)?;
-    }
-    let sounds = write_sounds(patches, folder, name, format, progress)?;
-    let mut written = Written {
-        sounds: sounds.len(),
-        cue: None,
+    let mut sounds = Vec::with_capacity(patches.len());
+    let Some(settings) = cue else {
+        write_sounds(patches, folder, name, format, progress, &mut sounds)?;
+        return Ok(Written {
+            sounds: sounds.len(),
+            cue: None,
+        });
     };
-    if let Some(settings) = cue
-        && sounds.len() == patches.len()
-    {
-        sound_cue::write(folder, name, &sounds, settings).with_context(|| {
-            format!("the {} sounds are finished, but not the cue", sounds.len())
-        })?;
-        written.cue = Some(sound_cue::file_for(name));
+    sound_cue::check_free(folder, name)?;
+    let result =
+        write_sounds(patches, folder, name, format, progress, &mut sounds).and_then(|()| {
+            // Cancel may also come while the last sound is written.
+            if progress.cancel.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let is_loop = patches.iter().any(|p| p.category.is_sustained());
+            sound_cue::write(folder, name, &sounds, settings.suited_to(is_loop))?;
+            Ok(Some(sound_cue::file_for(name)))
+        });
+    if let Ok(Some(cue)) = result {
+        return Ok(Written {
+            sounds: sounds.len(),
+            cue: Some(cue),
+        });
     }
-    Ok(written)
+    // Without the cue its sounds are of no use, and this export made them all.
+    let left = sounds
+        .iter()
+        .filter(|sound| std::fs::remove_file(folder.join(sound)).is_err())
+        .count();
+    if left > 0 {
+        let reason = result.map_or_else(|e| format!("{e:#}"), |_| "cancelled".into());
+        bail!("{reason}. {left} sounds without a cue could not be deleted");
+    }
+    result.map(|_| Written {
+        sounds: 0,
+        cue: None,
+    })
 }
 
-/// Returns the names of the new files.
+/// Adds the name of each new file to `names`, also if a later one fails.
 fn write_sounds(
     patches: &[Patch],
     folder: &Path,
     name: &str,
     format: Format,
     progress: &Progress,
-) -> anyhow::Result<Vec<String>> {
+    names: &mut Vec<String>,
+) -> anyhow::Result<()> {
     let mut number = 1;
-    let mut names = Vec::with_capacity(patches.len());
     for patch in patches {
         if progress.cancel.load(Ordering::Relaxed) {
             break;
@@ -204,7 +226,7 @@ fn write_sounds(
         names.push(file_name);
         progress.done.store(names.len(), Ordering::Relaxed);
     }
-    Ok(names)
+    Ok(())
 }
 
 /// Creates the file with the next free number, starting at `number`. Returns its name too.
@@ -407,6 +429,74 @@ mod tests {
             std::fs::read_to_string(folder.join("step.ucue")).unwrap(),
             text
         );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_cue_leaves_nothing_behind() {
+        let folder = temp("cancel-cue");
+        std::fs::write(folder.join("other.wav"), "mine").unwrap();
+        let engine = Patch {
+            category: Category::Engines,
+            ..Patch::default()
+        };
+        let long = Format {
+            loop_seconds: 30.0,
+            ..FORMAT
+        };
+        // Once in the middle, and once during the only sound, which takes far longer
+        // than the wait.
+        for (patches, format, at_least) in [
+            (batch(&Patch::default(), 0.5, 500, 1), FORMAT, 1),
+            (vec![engine], long, 0),
+        ] {
+            let cue = Some(CueSettings::default());
+            let export = Export::start(patches, folder.clone(), "a".into(), format, cue);
+            while export.progress().0 < at_least {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            export.cancel();
+            let written = loop {
+                if let Some(result) = export.result() {
+                    break result.unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert_eq!((written.sounds, written.cue), (0, None));
+            let files = std::fs::read_dir(&folder).unwrap();
+            let names: Vec<_> = files.map(|f| f.unwrap().file_name()).collect();
+            assert_eq!(names, ["other.wav"]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cue_that_cannot_be_written_leaves_no_sounds_behind() {
+        let folder = temp("broken-cue");
+        // Looks free, but cannot be created.
+        std::os::unix::fs::symlink(folder.join("gone"), folder.join("step.ucue")).unwrap();
+        let patches = batch(&Patch::default(), 0.5, 3, 1);
+        let cue = Some(CueSettings::default());
+        assert!(write(&patches, &folder, "step", FORMAT, cue, &Progress::default()).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_cue_of_a_loop_never_cuts_it_off() {
+        let folder = temp("loop-cue");
+        let engine = Patch {
+            category: Category::Engines,
+            ..Patch::default()
+        };
+        let cue = Some(CueSettings::default());
+        write(&[engine], &folder, "car", FORMAT, cue, &Progress::default()).unwrap();
+        let text = std::fs::read_to_string(folder.join("car.ucue")).unwrap();
+        let cue: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(cue["maxInstances"], 0);
+        assert_eq!(cue["priority"], 192);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

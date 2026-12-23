@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 pub const LARGEST_SPREAD_PERCENT: f32 = 50.0;
 pub const MOST_INSTANCES: u32 = 64;
+/// Loops are at least this important, above the usual 128.
+const LOOP_PRIORITY: u8 = 192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,6 +42,16 @@ impl CueSettings {
         self.volume_spread = self.volume_spread.clamp(0.0, LARGEST_SPREAD_PERCENT);
         self.pitch_spread = self.pitch_spread.clamp(0.0, LARGEST_SPREAD_PERCENT);
         self.instances = self.instances.min(MOST_INSTANCES);
+        self
+    }
+
+    /// The game does not start a loop again that had to give way to other sounds, so
+    /// loops have no limit and a high priority.
+    pub fn suited_to(mut self, is_loop: bool) -> Self {
+        if is_loop {
+            self.instances = 0;
+            self.priority = self.priority.max(LOOP_PRIORITY);
+        }
         self
     }
 
@@ -150,6 +162,17 @@ mod tests {
             instances: MOST_INSTANCES,
         };
         assert_eq!(odd.sanitized(), expected);
+    }
+
+    #[test]
+    fn only_loops_are_protected_from_giving_way() {
+        let usual = CueSettings::default();
+        assert_eq!(usual.suited_to(false), usual);
+        let chosen = CueSettings {
+            priority: 250,
+            ..usual
+        };
+        assert_eq!(chosen.suited_to(true).priority, 250);
     }
 
     #[test]
