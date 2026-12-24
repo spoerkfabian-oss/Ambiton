@@ -58,7 +58,7 @@ jobs:
           if ($setup.Count -ne 1) { throw "expected one setup, found $($setup.Count)" }
           Copy-Item $setup[0] dist/Ambiton-setup.exe
           Copy-Item target/release/ambiton.exe Ambiton.exe
-          Compress-Archive Ambiton.exe, LICENSE-MIT, LICENSE-APACHE, target/build.txt dist/Ambiton-portable.zip
+          Compress-Archive Ambiton.exe, LICENSE-MIT, LICENSE-APACHE, LICENSE-INTER, target/build.txt dist/Ambiton-portable.zip
       - name: The setup installs a copy that the updater recognizes
         shell: pwsh
         run: |

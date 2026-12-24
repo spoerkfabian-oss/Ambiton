@@ -14,9 +14,9 @@
   - A step is mostly friction noise shaped by the foot's force curve, plus a short knock. The ball of the foot swells, it does not strike. Based on Farnell's three force curves (https://arxiv.org/pdf/2303.02396) and on resonances measured on concrete (https://www.researchgate.net/figure/FFT-of-a-sound-of-footstep-on-a-concrete-floor_fig3_236117174).
   - Stone is mostly the contact itself, well under a millisecond, with resonances of a few milliseconds and quick bounces. The contact force follows van den Doel's FoleyAutomatic (http://www.cs.ubc.ca/~kvdoel/publications/foleyautomatic.pdf).
   - Levels, bounce timing and echo times are our own estimates.
-- 2026-12-23 **Recording for Timesaver** (`profiling.rs`) needs the feature `profiling` and `--profile <file>`. Released builds do not contain it. Live sending waits for Timesaver's phase 4 (owner decision).
-  - The audio thread belongs to cpal, so it registers itself in its first callback. That allocates and sends through `mpsc` once. Measuring also reads the clock. All of this happens only while recording, and is the only exception to rules 1 to 3 of `CLAUDE.md`.
-  - `trace-client` comes from the Timesaver repository at a fixed commit. Cargo reads it even for builds without the feature, so that repository must stay public. It has no license file yet; clear that before shipping a build with the feature.
+- 2026-12-24 **Recording for Timesaver** (`profiling.rs`) needs the feature `profiling` and `--profile <file>` or `--profile live` (port 47800 on this computer). Released builds do not contain it.
+  - The audio thread belongs to cpal, so its buffer is prepared before the stream starts and entered in every callback. Measuring reads the clock while recording, the only exception to rule 3 of `CLAUDE.md`.
+  - `trace-client` (and `trace-format`, for the tests) comes from the Timesaver repository at a fixed commit; keep both on the same one. Cargo reads it even for builds without the feature, so that repository must stay public.
 - 2026-12-23 **Presets end in `.ambiton`** so that a double-click opens them (owner decision). `ambiton <file>` opens a preset at start. The content is the same JSON as before, and `.json` presets still load.
 - 2026-12-23 **Ungine Sound Cues** (`sound_cue.rs`) follow `engine/src/Audio/SoundCue.cpp` of Ungine at `cd14685`; its own loader read an exported cue correctly. The owner asked for a configurable template only if the format was unknown, so there is none. Mapping:
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
@@ -24,6 +24,7 @@
   - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
   - `priority` and `maxInstances`: "Priority" and "At once". Loops get at least 192 and no limit, because Ungine does not restart one that had to give way. `noRepeat` is always true, `limitMode` always `steal`.
   - After Cancel or an error, the sounds of this export are deleted again. Loose WAV files stay.
+- 2026-12-24 **Flat look shared with Musiton, but with Ambiton's own warm accent** (owner decision). Grays, spacing and the font Inter follow Musiton's `look.rs`. Every package must ship `LICENSE-INTER`.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, ambiences included (engines: see their own entries). An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.

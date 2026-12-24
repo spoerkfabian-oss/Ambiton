@@ -10,6 +10,7 @@ mod drawing;
 mod export;
 mod export_window;
 mod history;
+mod look;
 mod presets;
 mod preview;
 mod profiling;
@@ -32,7 +33,7 @@ fn icon() -> eframe::egui::IconData {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse(std::env::args_os().skip(1))?;
-    let recording = args.profile.as_deref().map(Recording::start).transpose()?;
+    let recording = args.profile.as_ref().map(Recording::start).transpose()?;
     profiling::register_thread("Window");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

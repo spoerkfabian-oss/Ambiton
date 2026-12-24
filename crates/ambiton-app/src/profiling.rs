@@ -29,10 +29,10 @@ pub(crate) use {counter, frame_mark, zone};
 
 #[cfg(feature = "profiling")]
 mod recording {
+    use crate::args::Target;
     use anyhow::Context;
-    use std::path::Path;
     use std::sync::OnceLock;
-    use trace_client::{Handle, Session};
+    use trace_client::{Handle, Session, ThreadScope, ThreadToken};
 
     static HANDLE: OnceLock<Handle> = OnceLock::new();
 
@@ -40,11 +40,14 @@ mod recording {
     pub struct Recording(Session);
 
     impl Recording {
-        /// Records into this file and replaces it if it exists. Works once per
-        /// start of the app.
-        pub fn start(path: &Path) -> anyhow::Result<Self> {
-            let session = Session::start(path)
-                .with_context(|| format!("could not record to {}", path.display()))?;
+        /// Works once per start of the app. A file that exists is replaced. Live, it
+        /// records whenever Timesaver is listening on this computer.
+        pub fn start(target: &Target) -> anyhow::Result<Self> {
+            let session = match target {
+                Target::Live => Session::live().context("could not start recording")?,
+                Target::File(path) => Session::start(path)
+                    .with_context(|| format!("could not record to {}", path.display()))?,
+            };
             HANDLE.get_or_init(|| session.handle().clone());
             Ok(Self(session))
         }
@@ -60,17 +63,32 @@ mod recording {
             handle.register_thread(name);
         }
     }
+
+    /// Lets a thread record that a library has started, such as the audio thread.
+    pub struct BorrowedThread(Option<ThreadToken>);
+
+    impl BorrowedThread {
+        /// Allocates, so call it before the thread runs.
+        pub fn new(name: &str) -> Self {
+            Self(HANDLE.get().map(|handle| handle.prepare_thread(name)))
+        }
+
+        /// The thread records until the result is dropped. Safe on the audio thread.
+        pub fn enter(&mut self) -> Option<ThreadScope<'_>> {
+            self.0.as_mut().map(ThreadToken::enter)
+        }
+    }
 }
 
 #[cfg(not(feature = "profiling"))]
 mod recording {
+    use crate::args::Target;
     use anyhow::bail;
-    use std::path::Path;
 
     pub struct Recording;
 
     impl Recording {
-        pub fn start(_: &Path) -> anyhow::Result<Self> {
+        pub fn start(_: &Target) -> anyhow::Result<Self> {
             bail!(
                 "this build cannot record, start it with: cargo run --release --features profiling"
             )
@@ -83,20 +101,37 @@ mod recording {
 
     #[inline]
     pub fn register_thread(_: &str) {}
+
+    pub struct BorrowedThread;
+    pub struct Scope;
+
+    impl BorrowedThread {
+        pub fn new(_: &str) -> Self {
+            Self
+        }
+
+        #[inline]
+        pub fn enter(&mut self) -> Scope {
+            Scope
+        }
+    }
 }
 
-pub use recording::{Recording, register_thread};
+pub use recording::{BorrowedThread, Recording, register_thread};
 
 #[cfg(all(test, feature = "profiling"))]
 mod tests {
     use super::*;
+    use crate::args::Target;
+    use trace_format::{Chunk, Ending, EventKind, TraceReader};
 
     #[test]
     fn records_to_a_file_without_allocating_on_the_way() {
         let path = std::env::temp_dir().join(format!("ambiton-{}.trace", std::process::id()));
-        let recording = Recording::start(&path).unwrap();
-        register_thread("Test");
+        let recording = Recording::start(&Target::File(path.clone())).unwrap();
+        let mut thread = BorrowedThread::new("Test");
         assert_no_alloc::assert_no_alloc(|| {
+            let _scope = thread.enter();
             for _ in 0..1_000 {
                 zone!("Work");
                 counter!("Number", 7.0);
@@ -106,6 +141,25 @@ mod tests {
         recording.finish().unwrap();
         let trace = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        assert!(trace.len() > 1_000, "{} bytes", trace.len());
+
+        // Counted, because the size says little: the file is compressed.
+        let mut reader = TraceReader::new(trace.as_slice()).unwrap();
+        let [mut begins, mut ends, mut counters, mut frames] = [0; 4];
+        while let Some(chunk) = reader.next_chunk().unwrap() {
+            let Chunk::Events(block) = chunk else {
+                continue;
+            };
+            assert_eq!(block.dropped, 0);
+            for event in block.events {
+                match event.kind {
+                    EventKind::ZoneBegin { .. } => begins += 1,
+                    EventKind::ZoneEnd => ends += 1,
+                    EventKind::Counter { .. } => counters += 1,
+                    EventKind::FrameMark { .. } => frames += 1,
+                }
+            }
+        }
+        assert_eq!([begins, ends, counters, frames], [1_000; 4]);
+        assert_eq!(reader.ending(), Some(Ending::Clean));
     }
 }

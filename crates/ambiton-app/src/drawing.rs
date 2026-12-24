@@ -1,6 +1,6 @@
 //! Pictures of the current sound.
 
-use crate::app::{ACCENT, MUTED};
+use crate::look::{ACCENT, LINE, MUTED, SUNKEN};
 use crate::preview::Preview;
 use ambiton_core::spectrum::{FLOOR_DB, HIGHEST_HZ, LOWEST_HZ};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
@@ -11,7 +11,7 @@ const TOP_DB: f32 = -10.0;
 pub fn waveform(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, Color32::from_gray(16));
+    painter.rect_filled(rect, 0.0, SUNKEN);
     let mid = rect.center().y;
     painter.hline(
         rect.x_range(),
@@ -41,19 +41,19 @@ pub fn waveform(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {
     let text = painter.layout_no_wrap(text, FontId::proportional(13.0), Color32::LIGHT_GRAY);
     let corner = rect.right_top() + Vec2::new(-10.0, 6.0);
     let place = Align2::RIGHT_TOP.anchor_size(corner, text.size());
-    painter.rect_filled(place.expand(4.0), 4.0, Color32::from_black_alpha(190));
+    painter.rect_filled(place.expand(4.0), 0.0, Color32::from_black_alpha(190));
     painter.galley(place.min, text, Color32::LIGHT_GRAY);
 }
 
 pub fn spectrum(ui: &mut egui::Ui, size: Vec2, preview: &Preview) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, Color32::from_gray(16));
+    painter.rect_filled(rect, 0.0, SUNKEN);
 
     for (hz, name) in [(100.0, "100 Hz"), (1_000.0, "1k"), (10_000.0, "10k")] {
         let across = f32::ln(hz / LOWEST_HZ) / f32::ln(HIGHEST_HZ / LOWEST_HZ);
         let x = rect.left() + across * rect.width();
-        painter.vline(x, rect.y_range(), Stroke::new(1.0, Color32::from_gray(38)));
+        painter.vline(x, rect.y_range(), Stroke::new(1.0, LINE));
         painter.text(
             Pos2::new(x + 4.0, rect.top() + 6.0),
             Align2::LEFT_TOP,

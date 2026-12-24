@@ -19,13 +19,17 @@ rfd = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "5415e73a02dfd7e534a0a0d8584a34506a8b5c46", optional = true }
+trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "9e72e78f1075b4fe3a52194f8c8b69348c2a3aca", optional = true }
 ureq = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [features]
-# Lets `--profile <file>` record for the Timesaver profiler.
+# Lets `--profile` record for the Timesaver profiler.
 profiling = ["dep:trace-client"]
+
+[dev-dependencies]
+# Same commit as `trace-client`.
+trace-format = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "9e72e78f1075b4fe3a52194f8c8b69348c2a3aca" }
 
 [build-dependencies]
 winresource = "0.1"
@@ -47,7 +51,7 @@ binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
 binaries = [{ path = "ambiton", main = true }]
 # build.txt holds the build number, release.yml writes it.
-resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE", "../../target/build.txt"]
+resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE", "../../LICENSE-INTER", "../../target/build.txt"]
 
 [[package.metadata.packager.file-associations]]
 extensions = ["ambiton"]
