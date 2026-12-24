@@ -4,6 +4,7 @@ use crate::compare::Compare;
 use crate::drawing;
 use crate::export_window::ExportWindow;
 use crate::history::History;
+use crate::look::{self, ACCENT, MUTED};
 use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
 use crate::profiling;
@@ -19,9 +20,6 @@ use eframe::egui::{
     TextureFilter, TextureHandle, TextureOptions, Vec2,
 };
 use std::path::PathBuf;
-
-pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
-pub const MUTED: Color32 = Color32::from_gray(150);
 
 /// Name of the settings in the storage of eframe.
 const SETTINGS_KEY: &str = "settings";
@@ -50,11 +48,7 @@ impl App {
     /// `preset` is a file to open instead of the last sound.
     pub fn new(cc: &eframe::CreationContext<'_>, preset: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
-        ctx.set_theme(egui::Theme::Dark);
-        ctx.all_styles_mut(|style| {
-            style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.55);
-            style.spacing.item_spacing = Vec2::new(10.0, 8.0);
-        });
+        look::apply(ctx);
         let stored = cc.storage.and_then(|s| s.get_string(SETTINGS_KEY));
         let settings = Settings::from_text(&stored.unwrap_or_default());
         let mut presets = Presets::default();
@@ -193,7 +187,7 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             ui.image((self.logo.id(), Vec2::splat(36.0)));
-            ui.label(RichText::new("Ambiton").size(26.0).strong().color(ACCENT));
+            ui.label(look::title("Ambiton", 22.0));
         });
         ui.add_space(12.0);
         for category in Category::ALL {
@@ -340,7 +334,7 @@ impl App {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             let big = |text: &str| {
-                let text = RichText::new(text).size(20.0).strong();
+                let text = look::title(text, 17.0);
                 Button::new(text.color(Color32::BLACK))
                     .fill(ACCENT)
                     .min_size(Vec2::new(140.0, 48.0))
@@ -447,6 +441,11 @@ impl eframe::App for App {
         }
     }
 
+    /// Shows in the gaps between the areas.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        look::BACK.to_normalized_gamma_f32()
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         profiling::zone!("Logic");
         if let Some(preview) = self.worker.latest() {
@@ -501,12 +500,17 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         profiling::zone!("Window");
-        Panel::bottom("status").show(ui, |ui| self.status(ui));
+        Panel::bottom("status")
+            .frame(look::area())
+            .show(ui, |ui| self.status(ui));
         Panel::left("categories")
             .resizable(false)
             .exact_size(210.0)
+            .frame(look::area())
             .show(ui, |ui| self.categories(ui));
-        CentralPanel::default().show(ui, |ui| self.editor(ui));
+        CentralPanel::default()
+            .frame(look::area())
+            .show(ui, |ui| self.editor(ui));
         self.export.show(ui.ctx(), &self.patch);
         if self.audio_window.show(ui.ctx(), &mut self.output) {
             self.open_audio();
@@ -574,6 +578,8 @@ fn macro_slider(ui: &mut egui::Ui, value: f32) -> Option<f32> {
         .fixed_decimals(0)
         .suffix("%")
         .trailing_fill(true);
+    // The filled part of a slider has the colour of a selection.
+    ui.visuals_mut().selection.bg_fill = ACCENT;
     ui.add(slider);
     (percent != shown).then_some(percent / 100.0)
 }

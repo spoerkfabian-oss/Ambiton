@@ -10,6 +10,7 @@ mod drawing;
 mod export;
 mod export_window;
 mod history;
+mod look;
 mod presets;
 mod preview;
 mod profiling;
