@@ -10,6 +10,3 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --release --locked
 # The guard that aborts on allocations in the audio callback exists in debug builds only.
 cargo test -p ambiton --locked
-# Recording for the Timesaver profiler.
-cargo clippy -p ambiton --all-targets --locked --features profiling -- -D warnings
-cargo test -p ambiton --locked --features profiling

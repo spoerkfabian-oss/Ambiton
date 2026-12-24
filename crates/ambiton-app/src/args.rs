@@ -1,22 +1,14 @@
-//! The command line: `ambiton [--profile <file>|live] [preset]`.
+//! The command line: `ambiton [--profile <file>] [preset]`.
 
 use crate::dialogs::is_preset;
 use anyhow::{Context, bail};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Where measurements for Timesaver go.
-#[derive(Debug, PartialEq)]
-pub enum Target {
-    /// To Timesaver itself, if it is listening on this computer.
-    Live,
-    File(PathBuf),
-}
-
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
-    /// Records for Timesaver.
-    pub profile: Option<Target>,
+    /// Records for Timesaver into this file, instead of sending to it.
+    pub profile: Option<PathBuf>,
     /// Opened instead of the last sound. File managers pass it.
     pub preset: Option<PathBuf>,
 }
@@ -27,18 +19,12 @@ impl Args {
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             if arg == "--profile" {
-                let file = args
-                    .next()
-                    .context("--profile needs a file name or \"live\"")?;
-                if file == "live" {
-                    parsed.profile = Some(Target::Live);
-                    continue;
-                }
+                let file = args.next().context("--profile needs a file name")?;
                 let file = PathBuf::from(file);
                 if is_preset(&file) {
                     bail!("--profile would replace the preset {}", file.display());
                 }
-                parsed.profile = Some(Target::File(file));
+                parsed.profile = Some(file);
             } else {
                 // Windows passes every file that is dropped on the program. A window
                 // has room for one, and stopping here would give no message.
@@ -61,7 +47,7 @@ mod tests {
     fn reads_the_preset_and_the_recording() {
         assert_eq!(parse(&[]).unwrap(), Args::default());
         let both = Args {
-            profile: Some(Target::File("a.trace".into())),
+            profile: Some("a.trace".into()),
             preset: Some("my step.ambiton".into()),
         };
         assert_eq!(
@@ -71,10 +57,6 @@ mod tests {
         assert_eq!(
             parse(&["my step.ambiton", "--profile", "a.trace"]).unwrap(),
             both
-        );
-        assert_eq!(
-            parse(&["--profile", "live"]).unwrap().profile,
-            Some(Target::Live)
         );
         assert!(parse(&["--profile"]).is_err());
         assert!(parse(&["--profile", "my step.ambiton"]).is_err());

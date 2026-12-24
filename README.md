@@ -49,15 +49,11 @@ sudo apt install ./target/packages/Ambiton-linux-amd64.deb
 
 ## Find stutters with Timesaver
 
-This records how long audio blocks, window frames, previews and exports take:
+Open [Timesaver](https://github.com/spoerkfabian-oss/Timesaver) on the same computer and wait there for a live connection. While both are open, Ambiton sends it how long audio blocks, window frames, previews and exports take. Nothing leaves the computer, and nothing is recorded while Timesaver is closed.
 
-```
-cargo run --release --features profiling -- --profile ambiton.trace
-```
+This is on from the start. Turn it off with "Let Timesaver measure Ambiton" in the settings.
 
-With `--profile live`, it sends them to Timesaver while you work, if Timesaver is waiting for a live connection on the same computer.
-
-For a file, use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
+To record into a file instead, start Ambiton with `ambiton --profile ambiton.trace`, use it, and close it. The window only redraws when something changes, so long gaps between frames are normal.
 
 ## License
 
