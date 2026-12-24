@@ -123,6 +123,7 @@ pub use recording::{BorrowedThread, Recording, register_thread};
 mod tests {
     use super::*;
     use crate::args::Target;
+    use trace_format::{Chunk, Ending, EventKind, TraceReader};
 
     #[test]
     fn records_to_a_file_without_allocating_on_the_way() {
@@ -140,6 +141,25 @@ mod tests {
         recording.finish().unwrap();
         let trace = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        assert!(trace.len() > 1_000, "{} bytes", trace.len());
+
+        // Counted, because the size says little: the file is compressed.
+        let mut reader = TraceReader::new(trace.as_slice()).unwrap();
+        let [mut begins, mut ends, mut counters, mut frames] = [0; 4];
+        while let Some(chunk) = reader.next_chunk().unwrap() {
+            let Chunk::Events(block) = chunk else {
+                continue;
+            };
+            assert_eq!(block.dropped, 0);
+            for event in block.events {
+                match event.kind {
+                    EventKind::ZoneBegin { .. } => begins += 1,
+                    EventKind::ZoneEnd => ends += 1,
+                    EventKind::Counter { .. } => counters += 1,
+                    EventKind::FrameMark { .. } => frames += 1,
+                }
+            }
+        }
+        assert_eq!([begins, ends, counters, frames], [1_000; 4]);
+        assert_eq!(reader.ending(), Some(Ending::Clean));
     }
 }

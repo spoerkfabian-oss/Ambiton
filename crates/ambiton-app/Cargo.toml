@@ -27,6 +27,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # Lets `--profile` record for the Timesaver profiler.
 profiling = ["dep:trace-client"]
 
+[dev-dependencies]
+# Same commit as `trace-client`.
+trace-format = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "9e72e78f1075b4fe3a52194f8c8b69348c2a3aca" }
+
 [build-dependencies]
 winresource = "0.1"
 

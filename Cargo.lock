@@ -70,6 +70,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "trace-client",
+ "trace-format",
  "ureq",
  "winresource",
  "zip",
