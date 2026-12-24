@@ -28,7 +28,7 @@ stage() {
         "$dest/usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml"
     install -Dm644 crates/ambiton-app/assets/icon-256.png \
         "$dest/usr/share/icons/hicolor/256x256/apps/ambiton.png"
-    install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE
+    install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE LICENSE-INTER
 }
 
 # Refresh the menu, file type and icon caches after installing or removing.
@@ -61,7 +61,7 @@ dpkg-deb -Zxz --root-owner-group --build "$deb" "$out/Ambiton-linux-amd64.deb"
 
 port="$work/Ambiton"
 install -Dm755 -s target/release/ambiton "$port/ambiton"
-cp LICENSE-MIT LICENSE-APACHE "$port/"
+cp LICENSE-MIT LICENSE-APACHE LICENSE-INTER "$port/"
 echo "$build" > "$port/build.txt"
 tar -czf "$out/Ambiton-linux-x86_64.tar.gz" -C "$work" Ambiton
 
@@ -77,7 +77,7 @@ Name:           ambiton
 Version:        $version
 Release:        1
 Summary:        Procedural sound-design and foley synthesizer
-License:        MIT OR Apache-2.0
+License:        (MIT OR Apache-2.0) AND OFL-1.1
 URL:            https://github.com/spoerkfabian-oss/Ambiton
 BuildArch:      x86_64
 AutoReqProv:    no

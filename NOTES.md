@@ -24,6 +24,7 @@
   - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
   - `priority` and `maxInstances`: "Priority" and "At once". Loops get at least 192 and no limit, because Ungine does not restart one that had to give way. `noRepeat` is always true, `limitMode` always `steal`.
   - After Cancel or an error, the sounds of this export are deleted again. Loose WAV files stay.
+- 2026-12-24 **Flat look shared with Musiton, but with Ambiton's own warm accent** (owner decision). Grays, spacing and the font Inter follow Musiton's `look.rs`. Every package must ship `LICENSE-INTER`.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, ambiences included (engines: see their own entries). An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.

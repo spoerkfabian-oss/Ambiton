@@ -59,7 +59,7 @@ Use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](http
 
 ## License
 
-Ambiton is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Ambiton is licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The built-in font Inter is under the [SIL Open Font License](LICENSE-INTER).
 
 Sounds you make with Ambiton are yours. Use them however you like, including commercially, with no credit required.
 

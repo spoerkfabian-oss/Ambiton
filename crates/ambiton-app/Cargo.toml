@@ -47,7 +47,7 @@ binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
 binaries = [{ path = "ambiton", main = true }]
 # build.txt holds the build number, release.yml writes it.
-resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE", "../../target/build.txt"]
+resources = ["../../LICENSE-MIT", "../../LICENSE-APACHE", "../../LICENSE-INTER", "../../target/build.txt"]
 
 [[package.metadata.packager.file-associations]]
 extensions = ["ambiton"]
