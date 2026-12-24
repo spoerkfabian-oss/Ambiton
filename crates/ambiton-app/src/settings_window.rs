@@ -17,7 +17,7 @@ const BUFFER_HINT: &str = if cfg!(windows) {
     "A smaller buffer reacts faster, a larger one avoids dropouts."
 };
 
-const MONITORING_HINT: &str = "Only times are sent, and only while Timesaver is open on this \
+const MONITORING_HINT: &str = "Only measurements are sent, and only while Timesaver is open on this \
     computer. Turning it on takes effect at the next start.";
 
 #[derive(Default)]

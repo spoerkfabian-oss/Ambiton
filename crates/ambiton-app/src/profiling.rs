@@ -93,10 +93,18 @@ mod tests {
 
         // Counted, because the size says little: the file is compressed.
         let mut reader = TraceReader::new(trace.as_slice()).unwrap();
+        let mut this_thread = None;
         let [mut begins, mut ends, mut counters, mut frames] = [0; 4];
         while let Some(chunk) = reader.next_chunk().unwrap() {
-            let Chunk::Events(block) = chunk else {
-                continue;
+            let block = match chunk {
+                Chunk::Threads(threads) => {
+                    let found = threads.iter().find(|thread| thread.name == "Test");
+                    this_thread = this_thread.or(found.map(|thread| thread.id));
+                    continue;
+                }
+                // Other tests that run at the same time may record too.
+                Chunk::Events(block) if Some(block.thread) == this_thread => block,
+                _ => continue,
             };
             assert_eq!(block.dropped, 0);
             for event in block.events {
