@@ -55,7 +55,9 @@ This records how long audio blocks, window frames, previews and exports take:
 cargo run --release --features profiling -- --profile ambiton.trace
 ```
 
-Use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
+With `--profile live`, it sends them to Timesaver while you work, if Timesaver is waiting for a live connection on the same computer.
+
+For a file, use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
 
 ## License
 

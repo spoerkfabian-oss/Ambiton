@@ -48,7 +48,7 @@ This completes the MVP.
 - [x] Export as Ungine Sound Cue
 - [x] Open presets by double-click, with an extension of their own
 - [x] Record traces for the Timesaver profiler
-- [ ] Send them live, once Timesaver can receive them
+- [x] Send them live to Timesaver
 - [x] A/B compare
 - [x] Factory presets (not yet heard by the owner)
 - [ ] Factory presets for Engines / Rumbles, once their sound is approved

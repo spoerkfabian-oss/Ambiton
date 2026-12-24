@@ -137,22 +137,20 @@ fn build<T: SizedSample + FromSample<f32>>(
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let mut block = [[0.0_f32; 2]; BLOCK];
-    let mut is_registered = false;
+    // Its buffer is freed with the stream, after the last callback.
+    let mut thread = profiling::BorrowedThread::new("Audio");
     device.build_output_stream(
         config,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            // cpal owns this thread, so it can only register from in here. That allocates,
-            // but just once, and only while recording for the profiler.
-            if !is_registered {
-                profiling::register_thread("Audio");
-                is_registered = true;
-            }
             assert_no_alloc::assert_no_alloc(|| {
-                profiling::zone!("Audio block");
-                profiling::counter!("Audio buffer", (data.len() / channels) as f64);
-                fill(data, channels, &mut engine, &mut block);
+                let _scope = thread.enter();
+                {
+                    profiling::zone!("Audio block");
+                    profiling::counter!("Audio buffer", (data.len() / channels) as f64);
+                    fill(data, channels, &mut engine, &mut block);
+                }
+                profiling::frame_mark!("Audio");
             });
-            profiling::frame_mark!("Audio");
         },
         // May run on the audio thread: touch atomics only, never log or lock.
         move |err: cpal::Error| match err.kind() {
