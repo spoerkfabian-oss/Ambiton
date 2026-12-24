@@ -280,7 +280,7 @@ impl App {
         let mut chosen = None;
 
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (i, name) in self.patch.category.variants().iter().enumerate() {
                 let selected = usize::from(self.patch.variant) == i;
                 let button = Button::selectable(selected, RichText::new(*name).size(15.0))
@@ -333,24 +333,17 @@ impl App {
 
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            let big = |text: &str| {
-                let text = look::title(text, 17.0);
-                Button::new(text.color(Color32::BLACK))
-                    .fill(ACCENT)
-                    .min_size(Vec2::new(140.0, 48.0))
-            };
             let plain = |text: &str| {
                 Button::new(RichText::new(text).size(18.0)).min_size(Vec2::new(80.0, 48.0))
             };
-            let play = big("Play");
-            if ui.add(play).on_hover_text("Space").clicked() {
+            if big_button(ui, "Play").on_hover_text("Space").clicked() {
                 self.play();
             }
             if ui.add(plain("Stop")).clicked() {
                 self.stop();
             }
             let tip = "A new sound of this kind (R)";
-            if ui.add(big("Randomize")).on_hover_text(tip).clicked() {
+            if big_button(ui, "Randomize").on_hover_text(tip).clicked() {
                 self.randomize();
             }
             let undo = ui.add_enabled(self.history.can_undo(), plain("Undo"));
@@ -403,6 +396,19 @@ impl App {
             }
         });
     }
+}
+
+/// A button in the accent colour, lighter under the mouse and darker when pressed.
+fn big_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.weak_bg_fill = ACCENT;
+        widgets.hovered.weak_bg_fill = ACCENT.lerp_to_gamma(Color32::WHITE, 0.3);
+        widgets.active.weak_bg_fill = ACCENT.lerp_to_gamma(Color32::BLACK, 0.2);
+        let text = look::title(text, 17.0).color(Color32::BLACK);
+        ui.add(Button::new(text).min_size(Vec2::new(140.0, 48.0)))
+    })
+    .inner
 }
 
 /// Offers the ready-made sounds of a category and returns the one that was chosen.
@@ -508,9 +514,12 @@ impl eframe::App for App {
             .exact_size(210.0)
             .frame(look::area())
             .show(ui, |ui| self.categories(ui));
-        CentralPanel::default()
-            .frame(look::area())
-            .show(ui, |ui| self.editor(ui));
+        CentralPanel::default().frame(look::area()).show(ui, |ui| {
+            // Scrolls only in small windows.
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| self.editor(ui));
+        });
         self.export.show(ui.ctx(), &self.patch);
         if self.audio_window.show(ui.ctx(), &mut self.output) {
             self.open_audio();
@@ -579,7 +588,9 @@ fn macro_slider(ui: &mut egui::Ui, value: f32) -> Option<f32> {
         .suffix("%")
         .trailing_fill(true);
     // The filled part of a slider has the colour of a selection.
+    // So has the text in its number field while it is typed over.
     ui.visuals_mut().selection.bg_fill = ACCENT;
+    ui.visuals_mut().selection.stroke.color = Color32::BLACK;
     ui.add(slider);
     (percent != shown).then_some(percent / 100.0)
 }
