@@ -31,8 +31,11 @@ cargo run --release
 - **Randomize** (R) gives a new sound of the same kind, **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) go back and forth.
 - **Wind / Ambience** and **Engines / Rumbles** play until you press Space again, and follow the sliders while they play. They are exported as seamless loops.
 - For engines, Pitch is the speed, Intensity the load, Size the size of the engine and Motion how unevenly it runs. For Rumble, Motion sets the swells.
-- **Export WAV** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
-- **Presets** are small JSON files you can share.
+- **Export** writes the current sound, or up to 500 variations of it, in 16 or 24 bit, stereo or mono. Existing files are never replaced.
+- **Export as Ungine Sound Cue** writes variations and a `.ucue` file into a folder inside `Content` of an Ungine project. The game then plays one of them at random, with slightly different volume and pitch.
+- **Ready-made** offers finished sounds for each category except Engines / Rumbles.
+- **Compare** keeps two sounds, A and B. Press C to switch between them. Each has its own undo history.
+- **Presets** are small `.ambiton` files you can share. After installing with the setup or a Linux package, a double-click opens them. Older `.json` presets still load.
 
 ### Install your own build
 
@@ -43,6 +46,16 @@ cargo build --release
 scripts/make-linux-packages.sh 0
 sudo apt install ./target/packages/Ambiton-linux-amd64.deb
 ```
+
+## Find stutters with Timesaver
+
+This records how long audio blocks, window frames, previews and exports take:
+
+```
+cargo run --release --features profiling -- --profile ambiton.trace
+```
+
+Use Ambiton as usual and close it. Then open `ambiton.trace` in [Timesaver](https://github.com/spoerkfabian-oss/Timesaver). The window only redraws when something changes, so long gaps between frames are normal.
 
 ## License
 

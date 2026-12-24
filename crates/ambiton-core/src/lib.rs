@@ -7,6 +7,7 @@
 
 pub mod dsp;
 pub mod engine;
+pub mod factory;
 pub mod generators;
 pub mod patch;
 pub mod preset;

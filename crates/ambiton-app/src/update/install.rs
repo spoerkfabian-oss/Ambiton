@@ -170,17 +170,22 @@ fn script(ready: &Ready, exe: &Path, pid: u32, work: &Path) -> String {
         ),
         Install::Portable => {
             // robocopy retries files that are still locked. Exit codes from 8
-            // upwards mean that some files could not be copied.
+            // upwards mean that some files could not be copied. Then the old program
+            // still runs, so build.txt must keep its number too.
             let dest = exe.parent().unwrap_or(exe);
             ps_script(
                 &format!(
-                    "robocopy {} {} /E /R:10 /W:1 /NFL /NDL /NJH /NJS | Out-Null\r\n\
+                    "robocopy {} {} /E /XF build.txt /R:10 /W:1 /NFL /NDL /NJH /NJS | Out-Null\r\n\
                      if ($LASTEXITCODE -ge 8) {{\r\n\
                      Add-Type -AssemblyName PresentationFramework\r\n\
                      [System.Windows.MessageBox]::Show('The Ambiton update could not replace all files. Please try again or use the setup.', 'Ambiton update') | Out-Null\r\n\
+                     }} else {{\r\n\
+                     Copy-Item -LiteralPath {} -Destination {}\r\n\
                      }}\r\n\
                      Start-Process -FilePath {}\r\n",
                     ps_quote(package),
+                    ps_quote(dest),
+                    ps_quote(&package.join("build.txt")),
                     ps_quote(dest),
                     ps_quote(exe)
                 ),
@@ -363,7 +368,11 @@ mod tests {
         assert!(make(Install::Rpm, "/a.rpm", "/x").contains("pkexec dnf install -y '/a.rpm'"));
         let s = make(Install::Portable, "it's", "app/Ambiton.exe");
         assert!(s.contains("Wait-Process -Id 7"));
-        assert!(s.contains("robocopy 'it''s' 'app' "));
+        assert!(s.contains("robocopy 'it''s' 'app' /E /XF build.txt "));
+        let number = ps_quote(&Path::new("it's").join("build.txt"));
+        assert!(s.contains(&format!(
+            "}} else {{\r\nCopy-Item -LiteralPath {number} -Destination 'app'\r\n}}"
+        )));
         assert!(s.contains("Start-Process -FilePath 'app/Ambiton.exe'"));
         assert!(
             make(Install::Setup, "s.exe", "x")

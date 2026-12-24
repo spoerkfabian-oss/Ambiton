@@ -27,7 +27,7 @@ Each export runs on its own worker thread, and so does each open file dialog.
 - **Triggering chokes the previous sound.** It fades out within 8 ms and the new one starts after that. Overlapping them would exceed full scale and crackle.
 - **Stereo inside, mono on demand.** The two channels are kept mono-compatible, so mono export for 3D-positioned game audio does not cancel.
 - **One-shots read the macros once, sustained sounds follow them.** A category is one or the other (`Category::is_sustained`). `Voice` smooths the sliders of a sustained sound and hands them to `tune` every 32 samples. It also fades the sound in, and the engine lets it die away after Stop.
-- **Files of sustained sounds are seamless loops.** What would follow the end is blended into the start (`render_loop`). Engines bend their speed a little for this, so that whole cycles fit into the file.
+- **Files of sustained sounds are seamless loops.** What would follow the end is blended into the start (`render_loop`). Engines bend their speed a little for this, so that whole cycles fit into the file, and Wind fits whole gusts in the same way.
 
 ## Crates
 
@@ -52,8 +52,8 @@ Dependencies point one way, from bottom to top:
 | Layer | Where |
 | --- | --- |
 | Core | `ambiton-core`: `dsp`, `strike` (contacts, resonating bodies, echoes), `generators` |
-| Model | `ambiton-core`: `patch`, `voice`, `engine`, `render`, `spectrum`, `variation`, `preset` |
-| Services | `ambiton-app`: `audio`, `preview`, `export`, `dialogs`, `history`, `settings`, `update` |
+| Model | `ambiton-core`: `patch`, `voice`, `engine`, `render`, `spectrum`, `variation`, `preset`, `factory` |
+| Services | `ambiton-app`: `audio`, `preview`, `export`, `sound_cue`, `dialogs`, `history`, `compare`, `settings`, `args`, `profiling`, `update` |
 | Interface and app | `ambiton-app`: `app`, `drawing`, `audio_window`, `export_window`, `presets`, `main` |
 
 `generators` reads its macros from `patch`, which itself depends on nothing.

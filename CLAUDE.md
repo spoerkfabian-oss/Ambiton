@@ -32,7 +32,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 - Every slider combination is finite, audible, within ±1 and survives a mono mixdown.
 - Constant saturation makes hits sound like game punches. Use `strike::limit`, which only bends peaks.
 - No loud sine with a falling pitch: it turns any impact into a kick drum. Use filtered noise for weight, and many inharmonic modes for solid materials.
-- Metal and Glass were approved by ear. Do not change their output without asking.
+- Metal, Glass, Car, Truck, Motorbike, Superbike and Rumble were approved by ear. Do not change their output without asking.
 - Read macros with `Patch::get`, which sanitizes them.
 
 ## Adding a generator
@@ -42,7 +42,7 @@ Rendering for preview or export happens on worker threads, never on the UI or au
 3. Run the shared checks of `tests/common/mod.rs` on the new category, as `tests/oneshots.rs` does.
 4. Tick it off in `ROADMAP.md`.
 
-Sustained generators (Ambience, Engines) offer `tune(&Patch)` instead of `is_finished`, never end by themselves, and are checked by `tests/sustained.rs`. `generators/ambience/wind.rs` is the example. One with a rhythm also needs `fit_loop`, see `generators/motor.rs`. `Param::Decay` is their "Motion" slider.
+Sustained generators (Ambience, Engines) offer `tune(&Patch)` instead of `is_finished`, never end by themselves, and are checked by `tests/sustained.rs`. `generators/ambience/wind.rs` is the example. One with a rhythm or slow gusts also needs `fit_loop`, see `generators/motor.rs`. `Param::Decay` is their "Motion" slider.
 
 ## Agents
 
@@ -56,7 +56,7 @@ From `spoerkfabian-oss/ClaudeCode_Agents_Coding`, installed in `.claude/`. Chang
 ## Updates
 
 - Every push to `main` publishes release `build-<run number>` through `release.yml`, and installed copies offer it. Only merge what users should get.
-- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names and `/opt/ambiton`. Change them together.
+- `src/update/`, `release.yml` and `scripts/make-linux-packages.sh` share the asset names, `/opt/ambiton` and `build.txt`, which the Creative Hub reads. Change them together.
 - The updater only installs files from this repository's releases whose SHA-256 matches the one GitHub publishes. Keep it that way.
 
 ## Build and test checklist

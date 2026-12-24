@@ -69,6 +69,10 @@ jobs:
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'uninstall.exe'))) { throw 'uninstall.exe is not next to the program' }
           $number = Get-Content (Join-Path $exe.DirectoryName 'build.txt')
           if ($number -ne $env:AMBITON_BUILD) { throw "build.txt says '$number'" }
+          $type = (Get-Item Registry::HKEY_CLASSES_ROOT\.ambiton).GetValue('')
+          $command = (Get-Item "Registry::HKEY_CLASSES_ROOT\$type\shell\open\command").GetValue('')
+          Write-Host $command
+          if ($command -notlike '*ambiton.exe*%1*') { throw 'a double-click on a preset would not open Ambiton' }
       - uses: actions/upload-artifact@v6
         with:
           name: windows
@@ -85,7 +89,7 @@ jobs:
       # Installs the version from rust-toolchain.toml.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config rpm xvfb
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config rpm xvfb libglib2.0-bin shared-mime-info desktop-file-utils
       - run: cargo build --release --locked -p ambiton
       - run: scripts/make-linux-packages.sh "$AMBITON_BUILD"
       - run: test "$(ls target/packages | wc -l)" = 3
@@ -93,6 +97,9 @@ jobs:
         run: |
           sudo apt-get install -y ./target/packages/Ambiton-linux-amd64.deb
           test "$(cat /opt/ambiton/build.txt)" = "$AMBITON_BUILD"
+          echo '{}' > preset.ambiton
+          gio info -a standard::content-type preset.ambiton | grep -q application/x-ambiton
+          gio mime application/x-ambiton | grep -q ambiton.desktop
           code=0
           timeout 10 xvfb-run -a ambiton || code=$?
           # Still running after 10 s (124) means that it started.

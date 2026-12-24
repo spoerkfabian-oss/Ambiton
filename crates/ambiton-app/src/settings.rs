@@ -16,6 +16,10 @@ pub struct Settings {
     pub export: ExportSettings,
     /// The last sound, in the format of a preset, see [`Settings::sound`].
     pub sound: String,
+    /// The sound that was not on screen, see [`Settings::other_sound`]. May be empty.
+    pub other_sound: String,
+    /// Whether `sound` was B and `other_sound` was A.
+    pub shows_b: bool,
 }
 
 impl Default for Settings {
@@ -26,6 +30,8 @@ impl Default for Settings {
             output: Output::default(),
             export: ExportSettings::default(),
             sound: String::new(),
+            other_sound: String::new(),
+            shows_b: false,
         }
     }
 }
@@ -48,6 +54,10 @@ impl Settings {
     pub fn sound(&self) -> Patch {
         from_json(&self.sound).unwrap_or_default()
     }
+
+    pub fn other_sound(&self) -> Option<Patch> {
+        from_json(&self.other_sound).ok()
+    }
 }
 
 #[cfg(test)]
@@ -69,9 +79,12 @@ mod tests {
             ..Patch::default()
         };
         settings.sound = to_json(&patch);
+        settings.other_sound = to_json(&Patch::default());
+        settings.shows_b = true;
         let read = Settings::from_text(&settings.to_text().unwrap());
         assert_eq!(read, settings);
         assert_eq!(read.sound(), patch);
+        assert_eq!(read.other_sound(), Some(Patch::default()));
     }
 
     #[test]
@@ -87,5 +100,6 @@ mod tests {
         assert_eq!(read.output.buffer, None);
         assert!(read.auto_play);
         assert_eq!(read.sound(), Patch::default());
+        assert_eq!(read.other_sound(), None);
     }
 }

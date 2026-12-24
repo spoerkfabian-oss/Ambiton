@@ -23,6 +23,7 @@ stage() {
     mkdir -p "$dest/usr/bin"
     ln -s /opt/ambiton/ambiton "$dest/usr/bin/ambiton"
     install -Dm644 packaging/linux/ambiton.desktop "$dest/usr/share/applications/ambiton.desktop"
+    install -Dm644 packaging/linux/ambiton-mime.xml "$dest/usr/share/mime/packages/ambiton.xml"
     install -Dm644 packaging/linux/ambiton.metainfo.xml \
         "$dest/usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml"
     install -Dm644 crates/ambiton-app/assets/icon-256.png \
@@ -30,8 +31,9 @@ stage() {
     install -Dm644 -t "$dest/usr/share/doc/ambiton" LICENSE-MIT LICENSE-APACHE
 }
 
-# Refresh the menu and icon caches after installing or removing.
+# Refresh the menu, file type and icon caches after installing or removing.
 caches='command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+command -v update-mime-database >/dev/null && update-mime-database /usr/share/mime || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true'
 
 deb="$work/deb"
@@ -98,6 +100,7 @@ $caches
 /opt/ambiton
 /usr/bin/ambiton
 /usr/share/applications/ambiton.desktop
+/usr/share/mime/packages/ambiton.xml
 /usr/share/metainfo/io.github.spoerkfabian_oss.Ambiton.metainfo.xml
 /usr/share/icons/hicolor/256x256/apps/ambiton.png
 %doc /usr/share/doc/ambiton

@@ -3,10 +3,11 @@
 
 use crate::dsp::{flush, lerp};
 use crate::generators::ambience::Ambience;
+use crate::generators::engine_designs::Design;
 use crate::generators::footstep::Footstep;
 use crate::generators::impact::{Impact, Material};
 use crate::generators::laser::Laser;
-use crate::generators::motor::{Design, Motor};
+use crate::generators::motor::Motor;
 use crate::generators::rumble::Rumble;
 use crate::generators::stone::{Kind, Stone};
 use crate::generators::ui::Ui;
@@ -78,6 +79,7 @@ impl Voice {
                 1 => Generator::Motor(Motor::new(&Design::V8, patch, sample_rate)),
                 2 => Generator::Motor(Motor::new(&Design::TRUCK, patch, sample_rate)),
                 3 => Generator::Motor(Motor::new(&Design::MOTORBIKE, patch, sample_rate)),
+                4 => Generator::Motor(Motor::new(&Design::SUPERBIKE, patch, sample_rate)),
                 _ => Generator::Rumble(Rumble::new(patch, sample_rate)),
             },
         };
@@ -104,10 +106,12 @@ impl Voice {
     }
 
     /// Call before the first frame if the sound will be cut into a loop of
-    /// `samples`. Sounds with a rhythm adjust it so that it fits.
+    /// `samples`. Sounds with a rhythm or gusts adjust them so that they fit.
     pub fn fit_loop(&mut self, samples: usize) {
-        if let Generator::Motor(g) = &mut self.generator {
-            g.fit_loop(samples);
+        match &mut self.generator {
+            Generator::Motor(g) => g.fit_loop(samples),
+            Generator::Ambience(g) => g.fit_loop(samples),
+            _ => {}
         }
     }
 

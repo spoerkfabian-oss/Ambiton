@@ -1,13 +1,16 @@
 use crate::audio::{Audio, Output};
 use crate::audio_window::AudioWindow;
+use crate::compare::Compare;
 use crate::drawing;
 use crate::export_window::ExportWindow;
 use crate::history::History;
 use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
+use crate::profiling;
 use crate::settings::Settings;
 use crate::update::Updater;
 use ambiton_core::dsp::Rng;
+use ambiton_core::factory;
 use ambiton_core::patch::{Category, Param, Patch};
 use ambiton_core::preset::to_json;
 use ambiton_core::variation::randomize;
@@ -15,6 +18,7 @@ use eframe::egui::{
     self, Button, CentralPanel, Color32, ColorImage, Key, Modifiers, Panel, RichText, Slider,
     TextureFilter, TextureHandle, TextureOptions, Vec2,
 };
+use std::path::PathBuf;
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
 pub const MUTED: Color32 = Color32::from_gray(150);
@@ -26,6 +30,7 @@ pub struct App {
     logo: TextureHandle,
     patch: Patch,
     history: History,
+    compare: Compare,
     rng: Rng,
     /// The sustained sound that is playing and follows the sliders.
     live: Option<Patch>,
@@ -42,7 +47,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `preset` is a file to open instead of the last sound.
+    pub fn new(cc: &eframe::CreationContext<'_>, preset: Option<PathBuf>) -> Self {
         let ctx = &cc.egui_ctx;
         ctx.set_theme(egui::Theme::Dark);
         ctx.all_styles_mut(|style| {
@@ -51,15 +57,24 @@ impl App {
         });
         let stored = cc.storage.and_then(|s| s.get_string(SETTINGS_KEY));
         let settings = Settings::from_text(&stored.unwrap_or_default());
-        let patch = settings.sound();
+        let mut presets = Presets::default();
+        let opened = preset.and_then(|path| presets.open(path));
+        let last = settings.sound();
+        let patch = opened.unwrap_or(last);
+        let mut history = History::default();
+        if opened.is_some() {
+            // The last sound may not be saved anywhere else.
+            history.replace(&last);
+        }
         let worker = PreviewWorker::spawn(ctx.clone());
         worker.request(patch);
         let mut updater = Updater::default();
         updater.check_at_start();
-        Self {
+        let mut app = Self {
             logo: load_logo(ctx),
             patch,
-            history: History::default(),
+            history,
+            compare: Compare::new(settings.other_sound(), settings.shows_b),
             live: None,
             rng: Rng::new(clock_seed()),
             volume: settings.volume,
@@ -69,10 +84,14 @@ impl App {
             audio_window: AudioWindow::default(),
             worker,
             preview: Preview::default(),
-            presets: Presets::default(),
+            presets,
             export: ExportWindow::new(settings.export),
             updater,
+        };
+        if opened.is_some() && app.auto_play {
+            app.play();
         }
+        app
     }
 
     fn play(&mut self) {
@@ -124,6 +143,11 @@ impl App {
     }
 
     fn replace_patch(&mut self, patch: Patch) {
+        if patch == self.patch {
+            // Not a step for Undo, which would also clear Redo.
+            self.play_edit();
+            return;
+        }
         self.history.replace(&self.patch);
         self.show_patch(patch);
     }
@@ -138,6 +162,13 @@ impl App {
         if let Some(patch) = self.history.redo(&self.patch) {
             self.show_patch(patch);
         }
+    }
+
+    /// Switches between sound A and sound B.
+    fn switch(&mut self) {
+        let mut patch = self.patch;
+        self.compare.switch(&mut patch, &mut self.history);
+        self.show_patch(patch);
     }
 
     fn open_audio(&mut self) {
@@ -190,7 +221,7 @@ impl App {
     fn file_buttons(&mut self, ui: &mut egui::Ui) {
         let size = Vec2::new(ui.available_width(), 32.0);
         let button = |text: &str| Button::new(RichText::new(text).size(15.0)).min_size(size);
-        if ui.add(button("Export WAV…")).clicked() {
+        if ui.add(button("Export…")).clicked() {
             self.export.open();
         }
         ui.add_enabled_ui(!self.presets.is_busy(), |ui| {
@@ -252,6 +283,7 @@ impl App {
     fn editor(&mut self, ui: &mut egui::Ui) {
         let before = self.patch;
         let mut replay = false;
+        let mut chosen = None;
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -264,6 +296,7 @@ impl App {
                     replay = true;
                 }
             }
+            chosen = factory_menu(ui, self.patch.category);
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -339,7 +372,58 @@ impl App {
             }
             ui.checkbox(&mut self.auto_play, "Play on change");
         });
+        ui.add_space(4.0);
+        self.compare_row(ui);
+        // Last, so that it is a step of its own for Undo.
+        if let Some(patch) = chosen {
+            self.replace_patch(patch);
+        }
     }
+
+    fn compare_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            // As tall as the buttons, or it would sit above their middle.
+            ui.set_min_height(32.0);
+            ui.label(RichText::new("Compare").size(15.0));
+            for (name, is_b) in [("A", false), ("B", true)] {
+                let shown = self.compare.is_b() == is_b;
+                let button = Button::selectable(shown, RichText::new(name).size(16.0).strong())
+                    .min_size(Vec2::new(44.0, 32.0));
+                let response = ui
+                    .add(button)
+                    .on_hover_text("Switch between two sounds (C)");
+                if response.clicked() && !shown {
+                    self.switch();
+                }
+            }
+            let (text, other) = if self.compare.is_b() {
+                ("Copy to A", "A")
+            } else {
+                ("Copy to B", "B")
+            };
+            let differs = self.compare.other().is_none_or(|sound| sound != self.patch);
+            let copy = ui.add_enabled(differs, Button::new(text).min_size(Vec2::new(90.0, 32.0)));
+            let tip = format!("Makes {other} the same as this sound");
+            if copy.on_hover_text(tip).clicked() {
+                self.compare.copy_to_other(self.patch);
+            }
+        });
+    }
+}
+
+/// Offers the ready-made sounds of a category and returns the one that was chosen.
+fn factory_menu(ui: &mut egui::Ui, category: Category) -> Option<Patch> {
+    factory::presets(category).next()?;
+    let mut chosen = None;
+    ui.menu_button(RichText::new("Ready-made").size(15.0), |ui| {
+        for preset in factory::presets(category) {
+            if ui.button(RichText::new(preset.name).size(15.0)).clicked() {
+                chosen = Some(preset.patch());
+                ui.close();
+            }
+        }
+    });
+    chosen
 }
 
 impl eframe::App for App {
@@ -351,6 +435,12 @@ impl eframe::App for App {
             output: self.output.clone(),
             export: self.export.settings.clone(),
             sound: to_json(&self.patch),
+            other_sound: self
+                .compare
+                .other()
+                .as_ref()
+                .map_or_else(String::new, to_json),
+            shows_b: self.compare.is_b(),
         };
         if let Some(text) = settings.to_text() {
             storage.set_string(SETTINGS_KEY, text);
@@ -358,6 +448,7 @@ impl eframe::App for App {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        profiling::zone!("Logic");
         if let Some(preview) = self.worker.latest() {
             self.preview = preview;
         }
@@ -399,12 +490,17 @@ impl eframe::App for App {
             if ctx.input_mut(|i| take_fresh(i, Key::R)) {
                 self.randomize();
             }
+            // During a drag, the slider would carry its value over to the other sound.
+            if ctx.input_mut(|i| take_fresh(i, Key::C) && !is_holding(i)) {
+                self.switch();
+            }
         }
         // Notices a lost device even while the user is idle.
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        profiling::zone!("Window");
         Panel::bottom("status").show(ui, |ui| self.status(ui));
         Panel::left("categories")
             .resizable(false)
@@ -416,6 +512,7 @@ impl eframe::App for App {
             self.open_audio();
         }
         self.updater.show(ui.ctx());
+        profiling::frame_mark!("Frame");
     }
 }
 

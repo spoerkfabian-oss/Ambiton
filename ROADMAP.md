@@ -35,7 +35,7 @@ How the code is built: `ARCHITECTURE.md`. Decisions, known limits and open issue
 
 - [x] Smoothed live macros and note-off
 - [x] Wind / Ambience: Wind, Howl, Rain, Fire, Cave
-- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Rumble
+- [x] Engines / Rumbles: Car, V8, Truck, Motorbike, Superbike, Rumble
 - [x] Seamless loop export
 
 This completes the MVP.
@@ -45,6 +45,12 @@ This completes the MVP.
 - [x] Undo / redo
 - [x] Audio device and buffer size selection
 - [x] Remember settings between starts
-- [ ] A/B compare, factory presets
+- [x] Export as Ungine Sound Cue
+- [x] Open presets by double-click, with an extension of their own
+- [x] Record traces for the Timesaver profiler
+- [ ] Send them live, once Timesaver can receive them
+- [x] A/B compare
+- [x] Factory presets (not yet heard by the owner)
+- [ ] Factory presets for Engines / Rumbles, once their sound is approved
 - [ ] Oversampled saturation
 - [x] License: MIT OR Apache-2.0

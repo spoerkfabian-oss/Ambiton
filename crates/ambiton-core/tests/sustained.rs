@@ -2,6 +2,7 @@
 
 mod common;
 
+use ambiton_core::dsp::Svf;
 use ambiton_core::engine::engine;
 use ambiton_core::patch::{Category, PARAM_COUNT, Param, Patch};
 use ambiton_core::render::{peak, render_loop};
@@ -14,7 +15,12 @@ fn limits(category: Category) -> Limits {
     Limits {
         category,
         seconds: (3.9, 4.1),
-        floor: |_| 0.05,
+        floor: match category {
+            // Wind lies behind other sounds.
+            Category::Ambience => |variant| if variant == 0 { 0.02 } else { 0.05 },
+            // Rumble at its lowest and calmest is a far-off murmur.
+            _ => |variant| if variant == 5 { 0.02 } else { 0.04 },
+        },
         ends_silent: false,
         quiet_start: false,
     }
@@ -156,22 +162,22 @@ fn every_engine_has_the_rhythm_of_its_cylinders() {
     // Order n/2 is at index n - 1 of the half orders.
     let strongest = |levels: &[f32]| (1..=6).max_by(|&a, &b| levels[a].total_cmp(&levels[b]));
     let car = orders(0, 2_100.0);
-    let v8 = orders(1, 1_300.0);
-    let truck = orders(2, 850.0);
-    let motorbike = orders(3, 1_500.0);
+    let v8 = orders(1, 2_000.0);
+    let truck = orders(2, 1_050.0);
+    let motorbike = orders(3, 3_600.0);
     assert_eq!(strongest(&car), Some(3), "four cylinders: {car:?}");
     assert_eq!(strongest(&truck), Some(5), "six cylinders: {truck:?}");
     // The sides of a V8 fire unevenly, which is heard as strong half orders.
-    assert!(v8[4] > v8[7] - 10.0, "{v8:?}");
-    assert!(car[4] < car[3] - 15.0, "{car:?}");
-    // The two shots of a V-twin are no even beat either.
+    assert!(v8[2].max(v8[4]) > v8[7] - 10.0, "{v8:?}");
+    assert!(car[2].max(car[4]) < car[3] - 15.0, "{car:?}");
+    // The shots of a V4 come in pairs, which is no even beat either.
     assert!(motorbike[2] > motorbike[3] - 10.0, "{motorbike:?}");
 }
 
 #[test]
 fn an_engine_does_not_stumble_where_its_loop_starts_again() {
     // Turns per minute, and shots per cycle that are heard most.
-    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 1_300.0, 8), (2, 850.0, 6)] {
+    for (variant, rpm, shots) in [(0, 2_100.0, 4), (1, 2_000.0, 8), (2, 1_050.0, 6)] {
         let mut patch = patch(Category::Engines, variant);
         patch.set(Param::Decay, 0.0);
         patch.set(Param::Grit, 0.0);
@@ -202,7 +208,7 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
     // Turns per minute at Pitch 0.8, and shots per cycle.
     for (variant, rpm, shots) in [
         (0, 2_100.0 * 0.9_f32.exp2(), 4.0),
-        (1, 1_300.0 * 0.9_f32.exp2(), 8.0),
+        (1, 2_000.0 * 1.08_f32.exp2(), 8.0),
     ] {
         for (motion, seed) in [0.5, 0.75]
             .into_iter()
@@ -221,15 +227,149 @@ fn an_uneven_engine_keeps_its_tone_where_its_loop_starts_again() {
                 .chunks_exact(WINDOW)
                 .map(|w| repeating(w, times))
                 .collect();
-            let usual = levels.iter().sum::<f32>() / levels.len() as f32;
-            // Both parts are blended within the first half second.
-            let weakest = levels[..5].iter().copied().fold(f32::MAX, f32::min);
+            // Both parts are blended within the first half second. The drift alone
+            // weakens a window too, so the rest of the loop is the measure.
+            let weakest = |part: &[f32]| part.iter().copied().fold(f32::MAX, f32::min);
+            let (seam, rest) = (weakest(&levels[..5]), weakest(&levels[5..]));
             assert!(
-                weakest > usual - 5.0,
-                "{variant} {motion} {seed}: {weakest} {usual}"
+                seam > rest - 5.0,
+                "{variant} {motion} {seed}: {seam} {rest}"
             );
         }
     }
+}
+
+/// Loudness in LUFS as in ITU-R BS.1770, without gating. Expects 48 kHz.
+fn loudness(frames: &[[f32; 2]]) -> f64 {
+    // A shelf for the head, then a high-pass: b0, b1, b2, a1, a2.
+    const FILTERS: [[f64; 5]; 2] = [
+        [
+            1.53512485958697,
+            -2.69169618940638,
+            1.19839281085285,
+            -1.69065929318241,
+            0.73248077421585,
+        ],
+        [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621],
+    ];
+    let mut sum = 0.0;
+    for channel in 0..2 {
+        let mut state = [[0.0; 2]; 2];
+        for frame in frames {
+            let mut x = f64::from(frame[channel]);
+            for ([b0, b1, b2, a1, a2], [s1, s2]) in FILTERS.into_iter().zip(&mut state) {
+                let y = b0 * x + *s1;
+                *s1 = b1 * x - a1 * y + *s2;
+                *s2 = b2 * x - a2 * y;
+                x = y;
+            }
+            sum += x * x;
+        }
+    }
+    -0.691 + 10.0 * (sum / frames.len() as f64).log10()
+}
+
+#[test]
+fn engines_and_wind_have_the_loudness_the_owner_asked_for() {
+    let engines = variants(Category::Engines).map(|v| (patch(Category::Engines, v), -20.0));
+    // Wind lies behind other sounds, so it is quieter.
+    let wind = (patch(Category::Ambience, 0), -26.0);
+    for (patch, wanted) in engines.chain([wind]) {
+        let lufs = loudness(&render_loop(&patch, SR, 20.0));
+        assert!((lufs - wanted).abs() < 1.5, "{patch:?}: {lufs}");
+    }
+}
+
+/// Level of what lies above 2 kHz, and its share of the whole sound, in dB.
+fn highs(patch: &Patch) -> (f32, f32) {
+    let frames = render_loop(patch, SR, 4.0);
+    let mut filter = Svf::new(2_000.0, 0.7, SR);
+    let high: Vec<_> = frames
+        .iter()
+        .map(|[l, r]| [filter.process(0.5 * (l + r)).high; 2])
+        .collect();
+    let level = 20.0 * rms(&high).log10();
+    (level, level - 20.0 * rms(&frames).log10())
+}
+
+#[test]
+fn rushing_gas_gives_engines_highs_that_grow_with_load_and_speed() {
+    // Car has the sound the owner approved. The others are darker on purpose.
+    let (_, car) = highs(&patch(Category::Engines, 0));
+    assert!(car > -17.0, "{car}");
+    for variant in 0..5 {
+        let usual = patch(Category::Engines, variant);
+        for param in [Param::Intensity, Param::Pitch] {
+            let [low, high] = [0.2, 0.9].map(|value| {
+                let mut patch = usual;
+                patch.set(param, value);
+                highs(&patch).0
+            });
+            assert!(high > low + 1.0, "{variant} {param:?}: {low} {high}");
+        }
+    }
+}
+
+#[test]
+fn a_v8_does_not_jump_in_loudness_while_it_revs_up() {
+    let mut patch = patch(Category::Engines, 1);
+    let levels: Vec<_> = (0..=20)
+        .map(|i| {
+            patch.set(Param::Pitch, i as f32 / 20.0);
+            20.0 * rms(&render_loop(&patch, SR, 3.0)).log10()
+        })
+        .collect();
+    for pair in levels.windows(2) {
+        assert!((pair[1] - pair[0]).abs() < 3.5, "{levels:.1?}");
+    }
+    // Between the middle and full speed as well.
+    let upper = levels[10..].iter().copied();
+    let range = upper.clone().fold(f32::MIN, f32::max) - upper.fold(f32::MAX, f32::min);
+    assert!(range < 6.0, "{range} {levels:.1?}");
+}
+
+#[test]
+fn short_wind_loops_are_neither_a_lull_nor_a_storm() {
+    let levels: Vec<_> = (1..=24)
+        .map(|seed| {
+            let patch = Patch {
+                seed,
+                ..patch(Category::Ambience, 0)
+            };
+            20.0 * rms(&render_loop(&patch, SR, 4.0)).log10()
+        })
+        .collect();
+    let range = levels.iter().copied().fold(f32::MIN, f32::max)
+        - levels.iter().copied().fold(f32::MAX, f32::min);
+    assert!(range < 5.0, "{range} {levels:.1?}");
+}
+
+#[test]
+fn highs_do_not_depend_on_the_sample_rate() {
+    for patch in all() {
+        let [low, high] = [48_000.0, 192_000.0].map(|sr| {
+            let frames = render_loop(&patch, sr, 4.0);
+            let mut filter = Svf::new(2_000.0, 0.7, sr);
+            // Only what both rates can hold.
+            let mut top = Svf::new(8_000.0, 0.7, sr);
+            let band: Vec<_> = frames
+                .iter()
+                .map(|[l, r]| [top.process(filter.process(0.5 * (l + r)).high).low; 2])
+                .collect();
+            20.0 * rms(&band).log10()
+        });
+        assert!((high - low).abs() < 2.0, "{patch:?}: {low} {high}");
+    }
+}
+
+#[test]
+fn a_motorbike_is_never_silent_between_two_shots() {
+    let frames = render_loop(&patch(Category::Engines, 3), SR, 4.0);
+    let mut levels: Vec<_> = frames.chunks_exact(240).map(rms).collect();
+    levels.sort_by(f32::total_cmp);
+    // The quietest twentieth against the loudest, in dB.
+    let gap = 20.0 * (levels[levels.len() * 19 / 20] / levels[levels.len() / 20]).log10();
+    assert!(gap < 20.0, "{gap}");
 }
 
 #[test]

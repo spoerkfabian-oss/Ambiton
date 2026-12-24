@@ -16,6 +16,9 @@ const GROUND: [(f32, f32); 3] = [(0.62, 1.0), (1.0, 0.9), (1.71, 0.6)];
 const GROUND_HZ: f32 = 62.0;
 /// Below this, speakers only waste power.
 const LOWEST_HZ: f32 = 28.0;
+/// Brings the default sound to the loudness of the engines.
+/// Applied last, so that it does not change the saturation.
+const LEVEL: f32 = 0.43;
 const LUMP_RISE_SECONDS: f32 = 0.03;
 const LUMP_FALL_SECONDS: f32 = 0.22;
 
@@ -149,7 +152,7 @@ impl Rumble {
             let near = self.lowest[i].process(ground + rubble).high;
             let mix = self.distance[i].process(near).low * self.gain;
             let bent = (mix * self.drive).tanh();
-            *out = limit(bent * lerp(0.45, 0.85, self.intensity));
+            *out = LEVEL * limit(bent * lerp(0.45, 0.85, self.intensity));
         }
         out
     }

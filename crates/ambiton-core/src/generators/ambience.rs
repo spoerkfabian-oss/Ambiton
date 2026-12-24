@@ -46,6 +46,13 @@ impl Ambience {
         }
     }
 
+    /// See [`crate::voice::Voice::fit_loop`]. The curves of the others never repeat.
+    pub fn fit_loop(&mut self, samples: usize) {
+        if let Self::Wind(g) = self {
+            g.fit_loop(samples);
+        }
+    }
+
     #[inline]
     pub fn next_frame(&mut self) -> [f32; 2] {
         match self {
