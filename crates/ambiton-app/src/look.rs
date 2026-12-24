@@ -1,5 +1,6 @@
 //! The look that Ambiton shares with Musiton: flat and square, with one accent colour.
-//! Values and fonts follow `crates/musiton-ui/src/look.rs` of Musiton.
+//! Grays and fonts follow `crates/musiton-ui/src/look.rs` of Musiton. The warm accent
+//! is Ambiton's own (owner decision).
 
 use eframe::egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin,
@@ -8,7 +9,7 @@ use eframe::egui::{
 use std::sync::Arc;
 
 /// Values, and the buttons used most.
-pub const ACCENT: Color32 = Color32::from_rgb(47, 156, 196);
+pub const ACCENT: Color32 = Color32::from_rgb(255, 170, 70);
 pub const MUTED: Color32 = Color32::from_gray(150);
 /// Behind the areas of the window.
 pub const BACK: Color32 = Color32::from_gray(12);
@@ -71,8 +72,8 @@ fn set_style(style: &mut Style) {
         color: Color32::from_black_alpha(130),
     };
     v.window_shadow = v.popup_shadow;
-    v.selection.bg_fill = Color32::from_rgb(0, 92, 128);
-    v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(213, 241, 255));
+    v.selection.bg_fill = Color32::from_rgb(140, 88, 24);
+    v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(255, 240, 216));
     v.slider_trailing_fill = true;
     let w = &mut v.widgets;
     for (state, fill, text) in [
