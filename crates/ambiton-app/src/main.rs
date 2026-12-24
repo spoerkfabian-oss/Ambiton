@@ -3,7 +3,6 @@
 mod app;
 mod args;
 mod audio;
-mod audio_window;
 mod compare;
 mod dialogs;
 mod drawing;
@@ -15,6 +14,7 @@ mod presets;
 mod preview;
 mod profiling;
 mod settings;
+mod settings_window;
 mod sound_cue;
 mod update;
 
@@ -33,8 +33,12 @@ fn icon() -> eframe::egui::IconData {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse(std::env::args_os().skip(1))?;
-    let recording = args.profile.as_ref().map(Recording::start).transpose()?;
-    profiling::register_thread("Window");
+    let recording = args
+        .profile
+        .as_deref()
+        .map(Recording::to_file)
+        .transpose()?;
+    let to_file = recording.is_some();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ambiton")
@@ -47,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "ambiton",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, args.preset)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, args.preset, to_file)))),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;
     recording.map_or(Ok(()), Recording::finish)

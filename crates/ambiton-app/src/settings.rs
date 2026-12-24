@@ -14,6 +14,8 @@ pub struct Settings {
     pub auto_play: bool,
     pub output: Output,
     pub export: ExportSettings,
+    /// Whether Timesaver can watch, if it is open on this computer.
+    pub monitoring: bool,
     /// The last sound, in the format of a preset, see [`Settings::sound`].
     pub sound: String,
     /// The sound that was not on screen, see [`Settings::other_sound`]. May be empty.
@@ -29,6 +31,7 @@ impl Default for Settings {
             auto_play: true,
             output: Output::default(),
             export: ExportSettings::default(),
+            monitoring: true,
             sound: String::new(),
             other_sound: String::new(),
             shows_b: false,
@@ -70,6 +73,7 @@ mod tests {
         let mut settings = Settings {
             volume: 0.3,
             auto_play: false,
+            monitoring: false,
             ..Settings::default()
         };
         settings.output.buffer = Some(256);
@@ -99,6 +103,7 @@ mod tests {
         assert_eq!(read.export.count, 1);
         assert_eq!(read.output.buffer, None);
         assert!(read.auto_play);
+        assert!(read.monitoring);
         assert_eq!(read.sound(), Patch::default());
         assert_eq!(read.other_sound(), None);
     }

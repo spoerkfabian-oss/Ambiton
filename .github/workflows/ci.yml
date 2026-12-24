@@ -29,5 +29,3 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --release --locked
       - run: cargo test -p ambiton --locked
-      - run: cargo clippy -p ambiton --all-targets --locked --features profiling -- -D warnings
-      - run: cargo test -p ambiton --locked --features profiling

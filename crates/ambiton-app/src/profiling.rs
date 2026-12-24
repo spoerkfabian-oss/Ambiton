@@ -1,134 +1,83 @@
-//! Records where time goes, for the Timesaver profiler. Only builds with the
-//! feature `profiling` can do it; in all others, everything here is empty.
+//! Records where time goes, for the Timesaver profiler.
 
-/// Measures from here to the end of the surrounding block. Safe on the audio thread.
-macro_rules! zone {
-    ($name:expr) => {
-        #[cfg(feature = "profiling")]
-        trace_client::zone!($name);
-    };
-}
+use anyhow::Context;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
+use std::sync::OnceLock;
+use trace_client::{Config, DEFAULT_PORT, Handle, Session, ThreadScope, ThreadToken};
 
-/// Marks the end of one round of work that repeats, such as a window frame.
-macro_rules! frame_mark {
-    ($name:expr) => {
-        #[cfg(feature = "profiling")]
-        trace_client::frame_mark!($name);
-    };
-}
+/// `zone!` measures from here to the end of the surrounding block, `frame_mark!` ends one
+/// round of work that repeats, and `counter!` records a number that changes over time.
+/// All of them are safe on the audio thread, and do nothing while nobody records.
+pub(crate) use trace_client::{counter, frame_mark, zone};
 
-/// Records a number that changes over time.
-macro_rules! counter {
-    ($name:expr, $value:expr) => {
-        #[cfg(feature = "profiling")]
-        trace_client::counter!($name, $value);
-    };
-}
+/// Far more than a thread records before its buffer is emptied. Takes 0.5 MB per thread.
+const EVENTS_PER_THREAD: usize = 16_384;
 
-pub(crate) use {counter, frame_mark, zone};
+static HANDLE: OnceLock<Handle> = OnceLock::new();
 
-#[cfg(feature = "profiling")]
-mod recording {
-    use crate::args::Target;
-    use anyhow::Context;
-    use std::sync::OnceLock;
-    use trace_client::{Handle, Session, ThreadScope, ThreadToken};
+/// Recording goes on until this is finished or dropped. Only the first one of a
+/// program run gets measurements, so start it before all other threads.
+pub struct Recording(Session);
 
-    static HANDLE: OnceLock<Handle> = OnceLock::new();
-
-    /// Recording goes on until this is finished.
-    pub struct Recording(Session);
-
-    impl Recording {
-        /// Works once per start of the app. A file that exists is replaced. Live, it
-        /// records whenever Timesaver is listening on this computer.
-        pub fn start(target: &Target) -> anyhow::Result<Self> {
-            let session = match target {
-                Target::Live => Session::live().context("could not start recording")?,
-                Target::File(path) => Session::start(path)
-                    .with_context(|| format!("could not record to {}", path.display()))?,
-            };
-            HANDLE.get_or_init(|| session.handle().clone());
-            Ok(Self(session))
-        }
-
-        pub fn finish(self) -> anyhow::Result<()> {
-            self.0.finish().context("the recording is incomplete")
-        }
+impl Recording {
+    /// Sends to Timesaver whenever it is open on this computer, and rests otherwise.
+    pub fn live() -> anyhow::Result<Self> {
+        let config = Config {
+            events_per_thread: EVENTS_PER_THREAD,
+        };
+        let timesaver = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+        Ok(Self::begin(Session::connect(timesaver, config)?))
     }
 
-    /// Lets this thread record under `name`. Allocates.
-    pub fn register_thread(name: &str) {
-        if let Some(handle) = HANDLE.get() {
-            handle.register_thread(name);
-        }
+    /// Replaces the file if it exists.
+    pub fn to_file(path: &Path) -> anyhow::Result<Self> {
+        let session = Session::start(path)
+            .with_context(|| format!("could not record to {}", path.display()))?;
+        Ok(Self::begin(session))
     }
 
-    /// Lets a thread record that a library has started, such as the audio thread.
-    pub struct BorrowedThread(Option<ThreadToken>);
+    fn begin(session: Session) -> Self {
+        HANDLE.get_or_init(|| session.handle().clone());
+        Self(session)
+    }
 
-    impl BorrowedThread {
-        /// Allocates, so call it before the thread runs.
-        pub fn new(name: &str) -> Self {
-            Self(HANDLE.get().map(|handle| handle.prepare_thread(name)))
-        }
-
-        /// The thread records until the result is dropped. Safe on the audio thread.
-        pub fn enter(&mut self) -> Option<ThreadScope<'_>> {
-            self.0.as_mut().map(ThreadToken::enter)
-        }
+    pub fn finish(self) -> anyhow::Result<()> {
+        self.0.finish().context("the recording is incomplete")
     }
 }
 
-#[cfg(not(feature = "profiling"))]
-mod recording {
-    use crate::args::Target;
-    use anyhow::bail;
-
-    pub struct Recording;
-
-    impl Recording {
-        pub fn start(_: &Target) -> anyhow::Result<Self> {
-            bail!(
-                "this build cannot record, start it with: cargo run --release --features profiling"
-            )
-        }
-
-        pub fn finish(self) -> anyhow::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[inline]
-    pub fn register_thread(_: &str) {}
-
-    pub struct BorrowedThread;
-    pub struct Scope;
-
-    impl BorrowedThread {
-        pub fn new(_: &str) -> Self {
-            Self
-        }
-
-        #[inline]
-        pub fn enter(&mut self) -> Scope {
-            Scope
-        }
+/// Lets this thread record under `name`. Allocates.
+pub fn register_thread(name: &str) {
+    if let Some(handle) = HANDLE.get() {
+        handle.register_thread(name);
     }
 }
 
-pub use recording::{BorrowedThread, Recording, register_thread};
+/// Lets a thread record that a library has started, such as the audio thread.
+pub struct BorrowedThread(Option<ThreadToken>);
 
-#[cfg(all(test, feature = "profiling"))]
+impl BorrowedThread {
+    /// Allocates, so call it before the thread runs.
+    pub fn new(name: &str) -> Self {
+        Self(HANDLE.get().map(|handle| handle.prepare_thread(name)))
+    }
+
+    /// The thread records until the result is dropped. Safe on the audio thread.
+    pub fn enter(&mut self) -> Option<ThreadScope<'_>> {
+        self.0.as_mut().map(ThreadToken::enter)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::args::Target;
     use trace_format::{Chunk, Ending, EventKind, TraceReader};
 
     #[test]
     fn records_to_a_file_without_allocating_on_the_way() {
         let path = std::env::temp_dir().join(format!("ambiton-{}.trace", std::process::id()));
-        let recording = Recording::start(&Target::File(path.clone())).unwrap();
+        let recording = Recording::to_file(&path).unwrap();
         let mut thread = BorrowedThread::new("Test");
         assert_no_alloc::assert_no_alloc(|| {
             let _scope = thread.enter();

@@ -1,4 +1,4 @@
-//! The window for choosing where and how sound is played.
+//! The window for choosing where and how sound is played, and whether Timesaver can watch.
 
 use crate::audio::{DeviceName, Output, output_devices};
 use eframe::egui::{self, ComboBox};
@@ -17,15 +17,18 @@ const BUFFER_HINT: &str = if cfg!(windows) {
     "A smaller buffer reacts faster, a larger one avoids dropouts."
 };
 
+const MONITORING_HINT: &str = "Only times are sent, and only while Timesaver is open on this \
+    computer. Turning it on takes effect at the next start.";
+
 #[derive(Default)]
-pub struct AudioWindow {
+pub struct SettingsWindow {
     open: bool,
     devices: Vec<DeviceName>,
     /// Asking the system can take a while, so a thread does it.
     search: Option<Receiver<Vec<DeviceName>>>,
 }
 
-impl AudioWindow {
+impl SettingsWindow {
     pub fn open(&mut self, ctx: &egui::Context) {
         self.open = true;
         let (tx, rx) = channel();
@@ -38,8 +41,8 @@ impl AudioWindow {
         self.search = Some(rx);
     }
 
-    /// Returns whether `output` was changed.
-    pub fn show(&mut self, ctx: &egui::Context, output: &mut Output) -> bool {
+    /// Changes `output` and `monitoring`.
+    pub fn show(&mut self, ctx: &egui::Context, output: &mut Output, monitoring: &mut bool) {
         match self.search.as_ref().map(Receiver::try_recv) {
             Some(Ok(devices)) => {
                 self.devices = devices;
@@ -48,8 +51,7 @@ impl AudioWindow {
             Some(Err(TryRecvError::Disconnected)) => self.search = None,
             Some(Err(TryRecvError::Empty)) | None => {}
         }
-        let before = output.clone();
-        egui::Window::new("Audio settings")
+        egui::Window::new("Settings")
             .open(&mut self.open)
             .collapsible(false)
             .resizable(false)
@@ -71,8 +73,10 @@ impl AudioWindow {
                         ui.end_row();
                     });
                 ui.weak(BUFFER_HINT);
+                ui.separator();
+                ui.checkbox(monitoring, "Let Timesaver measure Ambiton");
+                ui.weak(MONITORING_HINT);
             });
-        *output != before
     }
 }
 

@@ -1,5 +1,4 @@
 use crate::audio::{Audio, Output};
-use crate::audio_window::AudioWindow;
 use crate::compare::Compare;
 use crate::drawing;
 use crate::export_window::ExportWindow;
@@ -7,8 +6,9 @@ use crate::history::History;
 use crate::look::{self, ACCENT, MUTED};
 use crate::presets::Presets;
 use crate::preview::{Preview, PreviewWorker};
-use crate::profiling;
+use crate::profiling::{self, Recording};
 use crate::settings::Settings;
+use crate::settings_window::SettingsWindow;
 use crate::update::Updater;
 use ambiton_core::dsp::Rng;
 use ambiton_core::factory;
@@ -36,7 +36,10 @@ pub struct App {
     auto_play: bool,
     audio: Result<Audio, String>,
     output: Output,
-    audio_window: AudioWindow,
+    settings_window: SettingsWindow,
+    /// The setting. `live_recording` is what is running.
+    monitoring: bool,
+    live_recording: Option<Recording>,
     worker: PreviewWorker,
     preview: Preview,
     presets: Presets,
@@ -45,12 +48,19 @@ pub struct App {
 }
 
 impl App {
-    /// `preset` is a file to open instead of the last sound.
-    pub fn new(cc: &eframe::CreationContext<'_>, preset: Option<PathBuf>) -> Self {
+    /// `preset` is a file to open instead of the last sound. If the program already
+    /// records `to_file`, nothing is sent to Timesaver.
+    pub fn new(cc: &eframe::CreationContext<'_>, preset: Option<PathBuf>, to_file: bool) -> Self {
         let ctx = &cc.egui_ctx;
         look::apply(ctx);
         let stored = cc.storage.and_then(|s| s.get_string(SETTINGS_KEY));
         let settings = Settings::from_text(&stored.unwrap_or_default());
+        // Before the audio and preview threads start, so that they can register. A
+        // failure here must not keep the app from starting.
+        let live_recording = (settings.monitoring && !to_file)
+            .then(Recording::live)
+            .and_then(Result::ok);
+        profiling::register_thread("Window");
         let mut presets = Presets::default();
         let opened = preset.and_then(|path| presets.open(path));
         let last = settings.sound();
@@ -75,7 +85,9 @@ impl App {
             auto_play: settings.auto_play,
             audio: Audio::open(settings.volume, &settings.output),
             output: settings.output,
-            audio_window: AudioWindow::default(),
+            settings_window: SettingsWindow::default(),
+            monitoring: settings.monitoring,
+            live_recording,
             worker,
             preview: Preview::default(),
             presets,
@@ -266,8 +278,8 @@ impl App {
                     self.updater.check_now();
                 }
                 ui.colored_label(MUTED, Updater::build_label());
-                if ui.button("Audio settings").clicked() {
-                    self.audio_window.open(ui.ctx());
+                if ui.button("Settings").clicked() {
+                    self.settings_window.open(ui.ctx());
                 }
             });
         });
@@ -434,6 +446,7 @@ impl eframe::App for App {
             auto_play: self.auto_play,
             output: self.output.clone(),
             export: self.export.settings.clone(),
+            monitoring: self.monitoring,
             sound: to_json(&self.patch),
             other_sound: self
                 .compare
@@ -521,8 +534,14 @@ impl eframe::App for App {
                 .show(ui, |ui| self.editor(ui));
         });
         self.export.show(ui.ctx(), &self.patch);
-        if self.audio_window.show(ui.ctx(), &mut self.output) {
+        let output = self.output.clone();
+        self.settings_window
+            .show(ui.ctx(), &mut self.output, &mut self.monitoring);
+        if self.output != output {
             self.open_audio();
+        }
+        if !self.monitoring {
+            self.live_recording = None;
         }
         self.updater.show(ui.ctx());
         profiling::frame_mark!("Frame");
