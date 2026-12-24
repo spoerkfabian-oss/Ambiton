@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 pub const LARGEST_SPREAD_PERCENT: f32 = 50.0;
 pub const MOST_INSTANCES: u32 = 64;
-pub const LOOP_PRIORITY: u8 = 192;
+/// Loops are at least this important, above the usual 128.
+const LOOP_PRIORITY: u8 = 192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -44,14 +45,14 @@ impl CueSettings {
         self
     }
 
-    /// The game does not bring back a loop that newer sounds have pushed out, so
-    /// loops have no limit and go before most others.
-    pub fn for_loops(self) -> Self {
-        Self {
-            priority: self.priority.max(LOOP_PRIORITY),
-            instances: 0,
-            ..self
+    /// The game does not start a loop again that had to give way to other sounds, so
+    /// loops have no limit and a high priority.
+    pub fn suited_to(mut self, is_loop: bool) -> Self {
+        if is_loop {
+            self.instances = 0;
+            self.priority = self.priority.max(LOOP_PRIORITY);
         }
+        self
     }
 
     /// `sounds` are file names in the folder of the cue.
@@ -164,14 +165,14 @@ mod tests {
     }
 
     #[test]
-    fn loops_are_not_pushed_out_by_newer_sounds() {
-        let cue = CueSettings::default().for_loops();
-        assert_eq!((cue.priority, cue.instances), (LOOP_PRIORITY, 0));
-        let important = CueSettings {
+    fn only_loops_are_protected_from_giving_way() {
+        let usual = CueSettings::default();
+        assert_eq!(usual.suited_to(false), usual);
+        let chosen = CueSettings {
             priority: 250,
-            ..CueSettings::default()
+            ..usual
         };
-        assert_eq!(important.for_loops().priority, 250);
+        assert_eq!(chosen.suited_to(true).priority, 250);
     }
 
     #[test]

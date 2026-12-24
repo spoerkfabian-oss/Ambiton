@@ -22,7 +22,8 @@
   - `variants`: file name relative to the cue, weight, volume and pitch 1. Weights are meant to be changed in Ungine.
   - `volumeMin` to `volumeMax`: 1 minus "Random volume" to 1, so nothing gets louder than exported.
   - `pitchMin` to `pitchMax`: 1 minus and plus "Random pitch".
-  - `priority` and `maxInstances`: "Priority" and "At once". Loops get no limit and at least 192, because Ungine does not bring back a loop that a newer sound has pushed out. `noRepeat` is always true, `limitMode` always `steal`.
+  - `priority` and `maxInstances`: "Priority" and "At once". Loops get at least 192 and no limit, because Ungine does not restart one that had to give way. `noRepeat` is always true, `limitMode` always `steal`.
+  - After Cancel or an error, the sounds of this export are deleted again. Loose WAV files stay.
 - 2026-12-23 **`build.txt` lies next to the program** in every kind of install and holds only the build number (owner decision). The Creative Hub reads it.
 - 2026-12-23 **All sounds are approved**, ambiences included (engines: see their own entries). An earlier set of engines (Car, Truck, Electric, Spaceship, Rumble) failed the owner's listening test and was dropped. Do not change how they sound without asking the owner.
 - 2026-12-23 **A missing output device is an error, not a silent switch** to another one. Audio settings stays usable to pick a new one.
@@ -55,6 +56,7 @@
 - 2026-12-23 **V8 revs to about 7,000 turns** (owner request). Its default speed rises only a little, because the burble that the owner liked blurs into a hum at higher speeds.
 - 2026-12-23 **V8 with weaker echoes in its pipes** (0.6 to 0.4, silencer 0.4 to 0.3). The firing tone ran through peaks and notches of the pipes, so revving up made it up to 6 dB quieter. Correcting the gain by calculation was tried and made low speeds worse. The Superbike has a similar jump, from Pitch 0.75 to 0.9, but was approved by ear, so it stays until the owner decides.
 - 2026-12-23 **The engines of build 14 are replaced** (owner decision). They were the first version, from before the owner's listening tests.
+- 2026-12-23 **Wind is the calmer of two versions** (owner decision after comparing both). Its gusts are slow waves and swell by a factor, because an earlier hard floor in every lull sounded chopped. It lies at -26 LUFS, below the engines. Exported loops hold whole gusts: the slowest lasts 20 s, so 4 s loops of different seeds differed by up to 9 dB. The Wind of build 14 is gone.
 - 2026-12-23 **Ambiences are wide noise, slow random curves and single events.** The owner dislikes gritty flutter, hard onsets and wooden resonances, so beds use wide bands, level changes come from curves below a few hertz, and every drop or crackle swells in. The curves (`Wander`) never repeat and start at rest, so a sound opens calmly. Events come from their own random streams with a fixed number of draws, so sliders do not reshuffle them. Sources, mostly read as search summaries, with our own values throughout:
   - Rain and wind built from noise, gusts and single drop impulses, as in Farnell's Designing Sound practicals (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html, practical18.html).
   - Water drops as bubbles whose pitch rises while they fade, after van den Doel's liquid sounds, summarized in https://gamma.cs.unc.edu/SoundingLiquids/soundingliquids.pdf.
@@ -63,8 +65,9 @@
 
 ## Open issues
 
-- The V8 with weaker echoes needs the owner's listening test.
-- Wind and Howl vary by 10 to 20 dB with their gusts, so a short exported loop may catch a lull or a surge.
+- The V8 with weaker echoes needs the owner's listening test. It still gets about 5 dB quieter between Pitch 0.6 and 0.9.
+- Wind is about 7 dB quieter than Howl, Rain and Fire at default sliders. The owner decides whether they should match.
+- Howl varies by 10 to 20 dB with its gusts, so a short exported loop may catch a lull or a surge.
 - Early echoes should become switchable for games that add their own room.
 - Playing the same Footstep repeatedly sounds mechanical, because Play keeps the seed. Randomize and batch export give natural variation.
 - On Linux without a desktop portal and without zenity, file dialogs do not open and nothing explains why. The packages recommend both.
@@ -77,6 +80,7 @@
 - Removing Ambiton on Windows leaves the `.ambiton` file type registered: the uninstaller template of cargo-packager 0.11.8 looks for a field that does not exist.
 - Every double-click on a preset opens another window. All windows share their settings, the last one closed wins. The Windows setup closes all of them during an update, which can cut off an export.
 - Very short loops of slow engines change their speed noticeably, a slow Truck in a 1 s loop by up to 14 %.
+- Wind loops of 1 or 2 s pump, because their slowest gust has to fit in. From 4 s on they are calm.
 - Above 192 kHz, the exhaust pipes of large engines are cut short and sound smaller.
 - The dropout counter in the status bar works on Linux only. cpal does not report playback dropouts on Windows.
 - The soft clipper is not oversampled, so high Grit on bright materials aliases slightly.

@@ -151,6 +151,7 @@ impl ExportWindow {
         }
         if let Some(result) = self.running.as_ref().and_then(Export::result) {
             self.message = match result {
+                Ok(Written { sounds: 0, .. }) => "Cancelled. No files were written.".into(),
                 Ok(Written { sounds, cue: None }) => format!("Wrote {sounds} {}.", files(sounds)),
                 Ok(Written {
                     sounds,
@@ -302,13 +303,7 @@ impl ExportWindow {
                 folder.clone(),
                 name,
                 self.settings.format,
-                self.settings.as_cue.then(|| {
-                    if patch.category.is_sustained() {
-                        self.settings.cue.for_loops()
-                    } else {
-                        self.settings.cue
-                    }
-                }),
+                self.settings.as_cue.then_some(self.settings.cue),
             ));
         }
         if !self.message.is_empty() {
@@ -319,7 +314,6 @@ impl ExportWindow {
 
 /// How the game plays the sounds of a cue.
 fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings, is_loop: bool) {
-    let lowest = if is_loop { sound_cue::LOOP_PRIORITY } else { 0 };
     let spread = |value| {
         Slider::new(value, 0.0..=sound_cue::LARGEST_SPREAD_PERCENT)
             .fixed_decimals(0)
@@ -333,22 +327,15 @@ fn cue_controls(ui: &mut egui::Ui, cue: &mut CueSettings, is_loop: bool) {
     ui.add(spread(&mut cue.pitch_spread))
         .on_hover_text("How much higher or lower the game may play a sound");
     ui.end_row();
-    ui.label("Priority");
-    let mut priority = cue.priority.max(lowest);
-    let slider = ui
-        .add(Slider::new(&mut priority, lowest..=255))
-        .on_hover_text("When too many sounds play, the lowest numbers stop first");
-    if slider.changed() {
-        cue.priority = priority;
-    }
-    ui.end_row();
-    ui.label("At once");
     if is_loop {
-        ui.label("no limit")
-            .on_hover_text("Otherwise a new loop would end an older one for good");
-        ui.end_row();
+        // Always set so that nothing cuts them off.
         return;
     }
+    ui.label("Priority");
+    ui.add(Slider::new(&mut cue.priority, 0..=255))
+        .on_hover_text("When too many sounds play, the lowest numbers stop first");
+    ui.end_row();
+    ui.label("At once");
     ui.add(
         Slider::new(&mut cue.instances, 0..=sound_cue::MOST_INSTANCES).custom_formatter(
             |count, _| match count {

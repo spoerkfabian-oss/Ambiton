@@ -1,101 +1,103 @@
-//! Wind over an open field: wide bands of noise that swell and brighten with
-//! the gusts, and a rustle of leaves and sand.
+//! Wind that blows until it is stopped.
+//!
+//! Wind is noise whose colour follows its speed: gusts are louder and brighter.
+//! Edges and gaps in its way add a faint whistle.
 
-use super::parts::{CONTROL, Clock, Macros, Noise, Ramp, Wander, loudness};
-use crate::dsp::{Rng, Svf, decay_coef, flush, lerp, octaves};
-use crate::patch::Patch;
+use crate::dsp::{Drift, Rng, Svf, flush, lerp, octaves};
+use crate::patch::{Param, Patch};
 use crate::strike::limit;
+
+/// Samples between updates of the filters.
+const CONTROL: u32 = 16;
+const BANDS: usize = 3;
+/// Brings the default sound to -26 LUFS, below the engines.
+const LEVEL: f32 = 0.12;
 
 pub struct Wind {
     sample_rate: f32,
+    rng: Rng,
     countdown: u32,
-    macros: Macros,
-    noise: Noise,
-    /// Slow, middle and quick part of the gusts.
-    gusts: [Wander; 3],
-    /// Moves the colour of the two upper bands apart from the gusts.
-    colours: [Wander; 2],
-    low: [Svf; 2],
-    body: [Svf; 2],
-    air: [Svf; 2],
-    /// Takes the hiss off the noise bands.
-    soften: [Svf; 2],
-    levels: [Ramp; 3],
-    /// Single leaves and grains of sand.
-    rustle: Clock,
-    rustle_rng: Rng,
-    rustle_rate: f32,
-    rustle_level: f32,
-    rustle_fade: f32,
-    rustle_band: [Svf; 2],
+    gusts: Drift,
+    filters: [[Svf; BANDS]; 2],
+    levels: [f32; BANDS],
+    gain: f32,
+    gain_step: f32,
+    noise_rate: f32,
+    tone: f32,
+    size: f32,
+    motion: f32,
+    grit: f32,
+    intensity: f32,
 }
 
 impl Wind {
     pub fn new(patch: &Patch, sample_rate: f32) -> Self {
-        let mut seeds = Rng::new(patch.seed);
-        let mut seed = || seeds.next_u64();
-        let filter = Svf::new(400.0, 0.7, sample_rate);
-        let pair = || [filter.clone(), filter.clone()];
-        Self {
+        let mut rng = Rng::new(patch.seed);
+        let gusts = Drift::new([0.05, 0.11, 0.23, 0.47], &mut rng, sample_rate);
+        let filter = Svf::new(400.0, 1.0, sample_rate);
+        let mut wind = Self {
             sample_rate,
+            rng,
             countdown: 0,
-            macros: Macros::new(patch),
-            noise: Noise::new(seed(), sample_rate),
-            gusts: [0.13, 0.31, 0.8].map(|hz| Wander::new(seed(), hz)),
-            colours: [0.19, 0.37].map(|hz| Wander::new(seed(), hz)),
-            low: pair(),
-            body: pair(),
-            air: pair(),
-            soften: pair(),
-            levels: [Ramp::default(); 3],
-            rustle: Clock::new(seed()),
-            rustle_rng: Rng::new(seed()),
-            rustle_rate: 0.0,
-            rustle_level: 0.0,
-            rustle_fade: decay_coef(0.02, sample_rate),
-            rustle_band: pair(),
-        }
+            gusts,
+            filters: std::array::from_fn(|_| std::array::from_fn(|_| filter.clone())),
+            levels: [0.0; BANDS],
+            gain: 0.0,
+            gain_step: 0.0,
+            noise_rate: (sample_rate / 48_000.0).sqrt(),
+            tone: 1.0,
+            size: 0.0,
+            motion: 0.0,
+            grit: 0.0,
+            intensity: 0.0,
+        };
+        wind.tune(patch);
+        wind
     }
 
+    /// Takes over new slider values. They arrive smoothed.
     pub fn tune(&mut self, patch: &Patch) {
-        self.macros = Macros::new(patch);
+        self.tone = octaves(patch.get(Param::Pitch), 2.0) * octaves(patch.get(Param::Size), -1.4);
+        self.size = patch.get(Param::Size);
+        self.motion = patch.get(Param::Decay);
+        self.grit = patch.get(Param::Grit);
+        self.intensity = patch.get(Param::Intensity);
+    }
+
+    /// Puts whole gusts into a loop of `samples`. A piece of a slow one would make
+    /// some loops a single lull and others a single storm.
+    pub fn fit_loop(&mut self, samples: usize) {
+        self.gusts.fit_loop(samples as f32 * self.pace());
+    }
+
+    /// How fast gusts follow each other.
+    fn pace(&self) -> f32 {
+        octaves(self.motion, 2.0)
     }
 
     fn update(&mut self) {
-        let m = self.macros;
-        let seconds = CONTROL as f32 / self.sample_rate;
-        let pace = octaves(m.motion, 2.0);
-        let [slow, mid, quick] = &mut self.gusts;
-        let gust = 0.6 * slow.advance(seconds, pace)
-            + 0.3 * mid.advance(seconds, pace)
-            + 0.15 * quick.advance(seconds, pace);
-        let [a, b] = &mut self.colours;
-        let colour = [a.advance(seconds, pace), b.advance(seconds, pace)];
-        // Speed of the air, around 1.
-        let speed = octaves(0.5 + gust * lerp(0.15, 0.68, m.motion), 2.4);
-        let tone = octaves(m.pitch, 2.0) * octaves(m.size, -1.2) * lerp(0.75, 1.3, m.intensity);
-        let sr = self.sample_rate;
-        for f in &mut self.low {
-            f.set(170.0 * tone * speed.sqrt(), 0.7, sr);
+        let gust = self.gusts.advance(CONTROL, self.pace());
+        // Speed of the air, around 1. It swells and calms down by the same factor,
+        // so that a lull never runs into a hard floor.
+        let speed = (lerp(0.15, 1.1, self.motion) * gust).exp();
+        let hz = self.tone * lerp(0.7, 1.3, self.intensity) * speed;
+        let bands = [
+            (180.0 * hz, 0.7, 0.0),
+            (520.0 * hz, 1.1, 1.0),
+            (1_300.0 * hz, lerp(1.0, 14.0, self.grit), 2.0),
+        ];
+        for channel in &mut self.filters {
+            for (filter, (hz, q, _)) in channel.iter_mut().zip(bands) {
+                filter.set(hz, q, self.sample_rate);
+            }
         }
-        for f in &mut self.body {
-            f.set(430.0 * tone * speed * (1.0 + 0.25 * colour[0]), 0.6, sr);
-        }
-        for f in &mut self.air {
-            f.set(1_500.0 * tone * speed * (1.0 + 0.3 * colour[1]), 0.55, sr);
-        }
-        for f in &mut self.soften {
-            f.set(1_900.0 * tone * speed, 0.6, sr);
-        }
-        for f in &mut self.rustle_band {
-            f.set(4_200.0 * octaves(m.pitch, 1.0), 0.9, sr);
-        }
-        let loud = 0.45 * loudness(m.intensity) / tone.sqrt();
-        let [low, body, air] = &mut self.levels;
-        low.aim(1.5 * loud * lerp(0.4, 1.8, m.size) * speed);
-        body.aim(0.85 * loud * speed.powf(1.4));
-        air.aim(0.3 * loud * lerp(0.5, 1.6, m.intensity) * speed * speed);
-        self.rustle_rate = lerp(60.0, 500.0, m.grit) * speed * speed;
+        self.levels = [
+            lerp(0.5, 1.6, self.size),
+            1.0,
+            lerp(0.12, 0.35, self.grit) * lerp(0.6, 1.4, self.intensity),
+        ];
+        let target = LEVEL * lerp(0.6, 1.7, self.intensity) * speed.powf(1.5) / self.tone.sqrt();
+        self.gain_step = (target - self.gain) / CONTROL as f32;
     }
 
     #[inline]
@@ -105,23 +107,16 @@ impl Wind {
             self.countdown = CONTROL;
         }
         self.countdown -= 1;
-        self.rustle_level = flush(self.rustle_level * self.rustle_fade);
-        if self.rustle.tick(self.rustle_rate / self.sample_rate) {
-            let size = self.rustle_rng.unipolar();
-            self.rustle_level = (self.rustle_level + size * size).min(1.5);
-        }
-        let grit = self.macros.grit;
-        let rustle = 0.45 * self.rustle_level * grit * grit * loudness(self.macros.intensity);
-        let levels = [0, 1, 2].map(|i| self.levels[i].next_value());
-        let noise = self.noise.stereo();
+        self.gain = flush(self.gain + self.gain_step);
+        // Mostly shared noise, so that the channels survive a mono mixdown.
+        let shared = 0.85 * self.rng.bipolar();
         let mut out = [0.0; 2];
-        for (c, out) in out.iter_mut().enumerate() {
-            let x = noise[c];
-            let wind = self.low[c].process(x).low * levels[0]
-                + self.body[c].process(x).band * levels[1]
-                + self.air[c].process(x).band * levels[2];
-            let v = self.soften[c].process(wind).low + self.rustle_band[c].process(x).band * rustle;
-            *out = limit(v);
+        for (channel, out) in self.filters.iter_mut().zip(&mut out) {
+            let noise = (shared + 0.5 * self.rng.bipolar()) * self.noise_rate;
+            for (filter, level) in channel.iter_mut().zip(self.levels) {
+                *out += filter.process(noise).band * level;
+            }
+            *out = limit(*out * self.gain);
         }
         out
     }

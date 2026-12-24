@@ -106,10 +106,12 @@ impl Voice {
     }
 
     /// Call before the first frame if the sound will be cut into a loop of
-    /// `samples`. Sounds with a rhythm adjust it so that it fits.
+    /// `samples`. Sounds with a rhythm or gusts adjust them so that they fit.
     pub fn fit_loop(&mut self, samples: usize) {
-        if let Generator::Motor(g) = &mut self.generator {
-            g.fit_loop(samples);
+        match &mut self.generator {
+            Generator::Motor(g) => g.fit_loop(samples),
+            Generator::Ambience(g) => g.fit_loop(samples),
+            _ => {}
         }
     }
 
