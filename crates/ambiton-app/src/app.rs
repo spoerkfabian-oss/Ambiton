@@ -143,6 +143,11 @@ impl App {
     }
 
     fn replace_patch(&mut self, patch: Patch) {
+        if patch == self.patch {
+            // Not a step for Undo, which would also clear Redo.
+            self.play_edit();
+            return;
+        }
         self.history.replace(&self.patch);
         self.show_patch(patch);
     }
@@ -377,6 +382,8 @@ impl App {
 
     fn compare_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            // As tall as the buttons, or it would sit above their middle.
+            ui.set_min_height(32.0);
             ui.label(RichText::new("Compare").size(15.0));
             for (name, is_b) in [("A", false), ("B", true)] {
                 let shown = self.compare.is_b() == is_b;
@@ -483,7 +490,8 @@ impl eframe::App for App {
             if ctx.input_mut(|i| take_fresh(i, Key::R)) {
                 self.randomize();
             }
-            if ctx.input_mut(|i| take_fresh(i, Key::C)) {
+            // During a drag, the slider would carry its value over to the other sound.
+            if ctx.input_mut(|i| take_fresh(i, Key::C) && !is_holding(i)) {
                 self.switch();
             }
         }
